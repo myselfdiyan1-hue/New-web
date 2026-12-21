@@ -1,0 +1,204 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-bn: "Hind Siliguri", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+}
+
+.font-bn {
+  font-family: var(--font-bn);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cardRise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ambientDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -12px, 0) scale(1.06);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes subtleGlow {
+  0%,
+  100% {
+    box-shadow: 0 6px 20px -6px rgba(245, 158, 11, 0.35);
+  }
+  50% {
+    box-shadow: 0 10px 28px -4px rgba(234, 179, 8, 0.55);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 180ms ease-out forwards;
+}
+
+.animate-drawer-in {
+  animation: drawerSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-card-rise {
+  opacity: 0;
+  animation: cardRise 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ambient {
+  animation: ambientDrift 10s ease-in-out infinite;
+}
+
+.hover-lift {
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease;
+}
+
+.hover-lift:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px -12px rgba(217, 119, 6, 0.24);
+}
+
+.dark .hover-lift:hover {
+  box-shadow: 0 14px 32px -10px rgba(250, 204, 21, 0.16);
+}
+
+.btn-yellow {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(135deg, #facc15 0%, #f59e0b 100%);
+  color: #111827;
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms ease,
+    filter 180ms ease;
+  box-shadow: 0 6px 18px -6px rgba(245, 158, 11, 0.48);
+}
+
+.btn-yellow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.48),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+}
+
+.btn-yellow:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 10px 26px -6px rgba(245, 158, 11, 0.6);
+  transform: translateY(-1px);
+}
+
+.btn-yellow:hover::after {
+  animation: shimmerSweep 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.btn-yellow:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.glow-accent {
+  animation: subtleGlow 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-fade-in,
+  .animate-drawer-in,
+  .animate-card-rise,
+  .animate-ambient,
+  .glow-accent {
+    animation: none;
+    opacity: 1;
+  }
+  .btn-yellow:hover::after {
+    animation: none;
+  }
+  .hover-lift:hover {
+    transform: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

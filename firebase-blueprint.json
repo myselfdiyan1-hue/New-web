@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "Course": {
+      "title": "Course",
+      "description": "A course batch, grammar course, suggestion PDF, spoken English track, study habit program, or free resource.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "shortDesc": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "fullDescription": { "type": "array", "description": "Paragraph lines (max 25)." },
+        "category": {
+          "type": "string",
+          "enum": [
+            "paid-courses",
+            "whatsapp-group",
+            "suggestion-pdf",
+            "grammar-course",
+            "spoken-english",
+            "study-habit",
+            "free-classes"
+          ]
+        },
+        "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "priceINR": { "type": "number", "description": "Price in INR, 0 for free." },
+        "isNew": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "teacher": { "type": "string", "maxLength": 80 },
+        "validity": { "type": "string", "maxLength": 80 },
+        "mode": { "type": "string", "maxLength": 80 },
+        "thumbnailType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "thumbnailEyebrow": { "type": "string", "maxLength": 80 },
+        "thumbnailBadge": { "type": "string", "maxLength": 80 },
+        "actionLabel": { "type": "string", "maxLength": 40 },
+        "whatsappUrl": { "type": "string", "maxLength": 500 },
+        "modules": { "type": "array", "description": "Course module metadata list (max 40)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "shortDesc", "category", "categoryLabel", "priceINR", "thumbnailType", "createdAt", "updatedAt"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Student review displayed on the home page.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAtLabel": { "type": "string", "maxLength": 40 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "role", "rating", "comment", "authorId", "createdAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon code validated during checkout.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["percent", "flat"] },
+        "value": { "type": "number" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "type", "value", "label", "active", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public site-wide branding (name, logo), helpline numbers, WhatsApp community URL, and About Us copy.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "aboutText": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "whatsappGroupUrl": { "type": "string", "maxLength": 500 },
+        "helplinePrimary": { "type": "string", "minLength": 6, "maxLength": 20 },
+        "helplineSecondary": { "type": "string", "maxLength": 20 },
+        "helplineTertiary": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["aboutText", "helplinePrimary", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Per-user course unlock record scoped privately under the learner UID.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "enrolledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "userId", "enrolledAt"]
+    }
+  },
+  "firestore": {
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Public catalog of courses, suggestions, and study resources. Admin-only writes."
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": { "$ref": "#/entities/Testimonial" },
+      "description": "Public student testimonials. Verified users can create own; owner or admin can delete."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Promo coupon lookup by code ID. Only admins can list or modify."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public site configuration document (/settings/site). Admin-only writes."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Read-only admin registry checked by rules; no client writes permitted."
+    },
+    "/users/{uid}/enrollments/{courseId}": {
+      "schema": { "$ref": "#/entities/Enrollment" },
+      "description": "Private per-user enrollment records accessible strictly by owner or admin."
+    }
+  }
+}
