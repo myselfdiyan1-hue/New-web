@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
+  Download,
+  ExternalLink,
   FileText,
   FolderOpen,
   Lock,
@@ -17,6 +19,7 @@ import { COUPON_RULES } from '../data/catalog';
 import { lookupCouponByCode } from '../lib/firebase';
 import type { CouponRule, CourseItem, CourseModule, CurrencyCode } from '../types';
 import { CURRENCY_META, formatPrice } from '../utils/format';
+import { parseGoogleDriveLinks } from '../utils/googleDrive';
 import { CourseThumbnail } from './CourseThumbnail';
 
 interface CourseDetailViewProps {
@@ -144,6 +147,40 @@ export function CourseDetailView({
     });
   };
 
+  const isPdf = course.category === 'suggestion-pdf';
+  const pdfLinks = parseGoogleDriveLinks(course.pdfUrl);
+  const canDownloadPdf = Boolean(pdfLinks && (isEnrolled || course.priceINR === 0));
+
+  const renderPdfDownloadButtons = (compact = false) => {
+    if (!canDownloadPdf || !pdfLinks) return null;
+    return (
+      <div className={compact ? 'flex items-center gap-2' : 'mt-3 space-y-2'}>
+        <a
+          href={pdfLinks.downloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`flex items-center justify-center gap-2 rounded-xl bg-emerald-600 font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 ${
+            compact ? 'h-11 px-5 text-xs' : 'h-12 w-full text-sm'
+          }`}
+        >
+          <Download className="h-4 w-4" />
+          Download PDF
+        </a>
+        {!compact && (
+          <a
+            href={pdfLinks.viewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            {pdfLinks.isDrive ? 'Open in Google Drive' : 'Open PDF Preview'}
+          </a>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6 sm:pb-12">
       {/* Back Header */}
@@ -164,8 +201,21 @@ export function CourseDetailView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left Main Content */}
         <div className="space-y-6 lg:col-span-7">
-          <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]">
-            <CourseThumbnail item={course} className="aspect-[16/9] w-full" />
+          <div
+            className={
+              isPdf
+                ? 'flex items-center justify-center overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/80 via-white to-yellow-50/60 p-6 dark:border-[#2C2A22] dark:from-[#17181D] dark:via-[#141518] dark:to-[#1B1914]'
+                : 'overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]'
+            }
+          >
+            {isPdf ? (
+              <CourseThumbnail
+                item={course}
+                className="aspect-[3/4] w-full max-w-[260px] rounded-xl shadow-xl ring-1 ring-amber-200/80 dark:ring-amber-500/20"
+              />
+            ) : (
+              <CourseThumbnail item={course} className="aspect-[16/9] w-full" />
+            )}
           </div>
 
           {/* Mobile Purchase Summary */}
@@ -205,10 +255,15 @@ export function CourseDetailView({
             </div>
 
             {isEnrolled ? (
-              <div className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
-                Enrolled · All course content unlocked below
+              <div className="mt-4">
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  {isPdf ? 'Purchased · Your PDF is ready to download' : 'Enrolled · All course content unlocked below'}
+                </div>
+                {renderPdfDownloadButtons()}
               </div>
+            ) : canDownloadPdf ? (
+              <div className="mt-4">{renderPdfDownloadButtons()}</div>
             ) : (
               <button
                 type="button"
@@ -390,10 +445,15 @@ export function CourseDetailView({
             </div>
 
             {isEnrolled ? (
-              <div className="mt-5 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
-                Enrolled · All course content unlocked
+              <div className="mt-5">
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  {isPdf ? 'Purchased · Ready to download' : 'Enrolled · All course content unlocked'}
+                </div>
+                {renderPdfDownloadButtons()}
               </div>
+            ) : canDownloadPdf ? (
+              <div className="mt-5">{renderPdfDownloadButtons()}</div>
             ) : (
               <button
                 type="button"
@@ -447,22 +507,37 @@ export function CourseDetailView({
         </aside>
       </div>
 
-      {/* Mobile Sticky Bottom Purchase Bar */}
-      {!isEnrolled && course.priceINR > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-between border-t border-amber-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/95 lg:hidden">
-          <div>
-            <span className="block text-xl font-extrabold tabular-nums text-[#111827] dark:text-white">
-              {formatPrice(finalINR, currency)}
+      {/* Mobile Sticky Bottom Purchase / Download Bar */}
+      {canDownloadPdf ? (
+        <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-between gap-3 border-t border-emerald-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/95 lg:hidden">
+          <div className="min-w-0">
+            <span className="block truncate text-xs font-bold text-emerald-700 dark:text-emerald-400">
+              {isEnrolled ? 'Unlocked' : 'Free PDF'}
+            </span>
+            <span className="block truncate text-sm font-extrabold text-[#111827] dark:text-white">
+              Ready to Download
             </span>
           </div>
-          <button
-            type="button"
-            onClick={triggerCheckout}
-            className="btn-yellow h-11 cursor-pointer rounded-xl px-6 text-sm font-bold"
-          >
-            Buy Now
-          </button>
+          {renderPdfDownloadButtons(true)}
         </div>
+      ) : (
+        !isEnrolled &&
+        course.priceINR > 0 && (
+          <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-between border-t border-amber-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/95 lg:hidden">
+            <div>
+              <span className="block text-xl font-extrabold tabular-nums text-[#111827] dark:text-white">
+                {formatPrice(finalINR, currency)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={triggerCheckout}
+              className="btn-yellow h-11 cursor-pointer rounded-xl px-6 text-sm font-bold"
+            >
+              Buy Now
+            </button>
+          </div>
+        )
       )}
     </div>
   );

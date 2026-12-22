@@ -4,8 +4,10 @@ import { BROWSE_CATEGORIES, COURSE_CATALOG, INITIAL_TESTIMONIALS } from './data/
 import {
   addTestimonialCloud,
   auth,
+  DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SITE_SETTINGS,
   fetchCourses,
+  fetchPaymentSettings,
   fetchSiteSettings,
   fetchTabs,
   fetchTestimonials,
@@ -14,6 +16,7 @@ import {
   signInWithGoogle,
   signOutFirebase,
   testConnection,
+  upsertUserProfile,
 } from './lib/firebase';
 import type {
   BrowseCategory,
@@ -22,6 +25,7 @@ import type {
   CurrencyCode,
   LegalDocKey,
   MockTestItem,
+  PaymentSettings,
   SiteSettings,
   Testimonial,
   UserSession,
@@ -82,6 +86,8 @@ export default function App() {
   const [courses, setCourses] = useState<CourseItem[]>(COURSE_CATALOG);
   const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>(BROWSE_CATEGORIES);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [paymentSettings, setPaymentSettings] =
+    useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [testimonials, setTestimonials] = useState<Testimonial[]>(() =>
     readJsonStorage<Testimonial[]>('fl_testimonials', INITIAL_TESTIMONIALS)
   );
@@ -136,6 +142,7 @@ export default function App() {
       fetchTabs(),
       fetchTestimonials(),
       fetchSiteSettings(),
+      fetchPaymentSettings(),
     ]);
     if (results[0].status === 'fulfilled' && results[0].value && results[0].value.length > 0) {
       setCourses(results[0].value);
@@ -149,6 +156,9 @@ export default function App() {
     if (results[3].status === 'fulfilled' && results[3].value) {
       setSiteSettings(results[3].value);
     }
+    if (results[4].status === 'fulfilled' && results[4].value) {
+      setPaymentSettings(results[4].value);
+    }
   }, []);
 
   useEffect(() => {
@@ -158,13 +168,20 @@ export default function App() {
       setFirebaseUser(u);
       setAuthReady(true);
       if (u) {
+        let count = 0;
         try {
           const cloudEnrolled = await fetchUserEnrollments(u.uid);
+          count = cloudEnrolled.length;
           if (cloudEnrolled.length > 0) {
             setEnrolledIds((prev) => Array.from(new Set([...prev, ...cloudEnrolled])));
           }
         } catch {
           // ignore read failure on fresh user
+        }
+        try {
+          await upsertUserProfile(u, count);
+        } catch {
+          // ignore non-critical profile sync error
         }
       }
     });
@@ -470,6 +487,10 @@ export default function App() {
 
       <CheckoutModal
         payload={checkoutPayload}
+        paymentSettings={paymentSettings}
+        siteName={siteSettings.siteName}
+        user={activeUser}
+        onOpenAuth={() => setAuthOpen(true)}
         onClose={() => setCheckoutPayload(null)}
         onConfirmEnroll={handleEnroll}
       />

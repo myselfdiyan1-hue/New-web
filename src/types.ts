@@ -79,6 +79,7 @@ export interface CourseItem {
   actionLabel?: string;
   modules: CourseModule[];
   whatsappUrl?: string;
+  pdfUrl?: string;
 }
 
 export interface Testimonial {
@@ -114,6 +115,7 @@ export interface UserSession {
   joinedAt: string;
   uid?: string;
   email?: string;
+  photoUrl?: string;
 }
 
 export interface CouponRule {
@@ -133,6 +135,58 @@ export interface SiteSettings {
   helplinePrimary: string;
   helplineSecondary: string;
   helplineTertiary: string;
+}
+
+export type QrTheme = 'amber' | 'obsidian' | 'emerald' | 'indigo' | 'crimson' | 'sunset';
+export type QrStyle = 'squares' | 'rounded' | 'dots';
+
+export interface PaymentSettings {
+  upiId: string;
+  payeeName: string;
+  supportMobile: string;
+  qrTheme: QrTheme;
+  qrStyle: QrStyle;
+  qrLogoUrl: string;
+  autoVerifyEnabled: boolean;
+  verifyEndpointUrl: string;
+}
+
+export interface AdminPaymentSecrets {
+  gmailUser: string;
+  gmailAppPassword: string;
+}
+
+export type OrderStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentOrder {
+  id: string;
+  orderRef?: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  courseId: string;
+  courseTitle: string;
+  amountINR: number;
+  currency: CurrencyCode;
+  couponCode?: string;
+  utr: string;
+  payerNote?: string;
+  screenshotUrl?: string;
+  status: OrderStatus;
+  verifyMessage?: string;
+  createdAtLabel: string;
+  updatedAtLabel?: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  name: string;
+  email: string;
+  photoUrl?: string;
+  role: 'student' | 'admin';
+  enrolledCount: number;
+  joinedAtLabel: string;
+  lastLoginLabel: string;
 }
 
 export type LegalDocKey = 'terms' | 'privacy' | 'refund';

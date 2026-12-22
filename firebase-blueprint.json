@@ -41,6 +41,7 @@
         "thumbnailBadge": { "type": "string", "maxLength": 80 },
         "actionLabel": { "type": "string", "maxLength": 40 },
         "whatsappUrl": { "type": "string", "maxLength": 500 },
+        "pdfUrl": { "type": "string", "maxLength": 500 },
         "modules": { "type": "array", "description": "Course module metadata list (max 40)." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -79,7 +80,7 @@
     },
     "SiteSettings": {
       "title": "SiteSettings",
-      "description": "Public site-wide branding (name, logo, About Us banner), helpline numbers, WhatsApp community URL, and About Us copy.",
+      "description": "Public site-wide branding, helpline numbers, WhatsApp community URL, and About Us copy.",
       "type": "object",
       "properties": {
         "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
@@ -93,6 +94,78 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["aboutText", "helplinePrimary", "updatedAt"]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Public checkout UPI configuration, QR theme/style/logo, and Netlify auto-verify endpoint URL.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "maxLength": 120 },
+        "payeeName": { "type": "string", "maxLength": 80 },
+        "supportMobile": { "type": "string", "maxLength": 20 },
+        "qrTheme": { "type": "string", "enum": ["amber", "obsidian", "emerald", "indigo", "crimson", "sunset"] },
+        "qrStyle": { "type": "string", "enum": ["squares", "rounded", "dots"] },
+        "qrLogoUrl": { "type": "string", "maxLength": 140000 },
+        "autoVerifyEnabled": { "type": "boolean" },
+        "verifyEndpointUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["upiId", "payeeName", "qrTheme", "qrStyle", "autoVerifyEnabled", "updatedAt"]
+    },
+    "AdminPaymentSecrets": {
+      "title": "AdminPaymentSecrets",
+      "description": "Admin-only payment verification reference credentials. Strictly blocked from non-admin reads.",
+      "type": "object",
+      "properties": {
+        "gmailUser": { "type": "string", "maxLength": 120 },
+        "gmailAppPassword": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gmailUser", "gmailAppPassword", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Student UPI payment submission with UTR, optional screenshot, verification note, and admin approval status.",
+      "type": "object",
+      "properties": {
+        "orderRef": { "type": "string", "maxLength": 24 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 140 },
+        "amountINR": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "BDT", "USD"] },
+        "couponCode": { "type": "string", "maxLength": 30 },
+        "utr": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "payerNote": { "type": "string", "maxLength": 200 },
+        "screenshotUrl": { "type": "string", "maxLength": 220000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "verifyMessage": { "type": "string", "maxLength": 240 },
+        "createdAtLabel": { "type": "string", "maxLength": 50 },
+        "updatedAtLabel": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "courseTitle", "amountINR", "currency", "utr", "status", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered student/admin profile metadata viewable in Admin Panel.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "enrolledCount": { "type": "number" },
+        "joinedAtLabel": { "type": "string", "maxLength": 40 },
+        "lastLoginLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "enrolledCount", "createdAt", "updatedAt"]
     },
     "Enrollment": {
       "title": "Enrollment",
@@ -113,7 +186,7 @@
     },
     "/courses/{courseId}": {
       "schema": { "$ref": "#/entities/Course" },
-      "description": "Public catalog of courses, suggestions, and study resources. Admin-only writes."
+      "description": "Public catalog of courses, suggestions, PDF links, and study resources. Admin-only writes."
     },
     "/testimonials/{testimonialId}": {
       "schema": { "$ref": "#/entities/Testimonial" },
@@ -125,11 +198,23 @@
     },
     "/settings/{docId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
-      "description": "Public site configuration document (/settings/site). Admin-only writes."
+      "description": "Public configuration documents (/settings/site and /settings/payment). Admin-only writes."
+    },
+    "/adminSecrets/{docId}": {
+      "schema": { "$ref": "#/entities/AdminPaymentSecrets" },
+      "description": "Admin-only private secrets (/adminSecrets/payment). Strictly denied to non-admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Payment orders submitted by signed-in learners. Users see own; admins manage all."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
       "description": "Read-only admin registry checked by rules; no client writes permitted."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Learner account profiles. Owner reads/updates own safe fields; admin lists all."
     },
     "/users/{uid}/enrollments/{courseId}": {
       "schema": { "$ref": "#/entities/Enrollment" },

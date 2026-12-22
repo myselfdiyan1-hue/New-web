@@ -6,7 +6,7 @@ interface ImageUploadFieldProps {
   label: string;
   value: string;
   onChange: (nextUrl: string) => void;
-  aspect?: 'video' | 'square';
+  aspect?: 'video' | 'square' | 'portrait';
   maxWidth?: number;
   maxHeight?: number;
   maxBytes?: number;
@@ -86,6 +86,8 @@ export function ImageUploadField({
             className={`relative shrink-0 overflow-hidden rounded-xl border border-amber-200/60 bg-white dark:border-[#2C2A22] dark:bg-[#1B1D24] ${
               aspect === 'square'
                 ? 'h-20 w-20'
+                : aspect === 'portrait'
+                ? 'aspect-[3/4] w-28 sm:w-32'
                 : 'aspect-[16/9] w-full sm:w-40'
             }`}
           >

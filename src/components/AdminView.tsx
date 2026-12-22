@@ -6,42 +6,60 @@ import {
   BookOpen,
   Brain,
   Check,
+  CheckCircle2,
   ClipboardCheck,
   Database,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   GraduationCap,
   Headphones,
+  Link2,
   LogOut,
   MessageCircle,
   Mic,
   Plus,
+  QrCode,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Star,
   Trash2,
+  Users,
   Video,
   X,
+  XCircle,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { BROWSE_CATEGORIES } from '../data/catalog';
 import {
   ADMIN_EMAIL,
+  approveOrderAdmin,
+  DEFAULT_PAYMENT_SETTINGS,
   deleteCouponAdmin,
   deleteCourseAdmin,
+  deleteOrderAdmin,
   deleteTabAdmin,
   deleteTestimonialAdmin,
+  fetchAdminPaymentSecrets,
   fetchAllCouponsAdmin,
+  fetchAllOrdersAdmin,
+  fetchAllUsersAdmin,
   fetchCourses,
+  fetchPaymentSettings,
   fetchSiteSettings,
   fetchTabs,
   fetchTestimonials,
   formatReadableError,
   isAdminEmailMatch,
   isAdminUser,
+  rejectOrderAdmin,
+  saveAdminPaymentSecrets,
   saveCouponAdmin,
   saveCourseAdmin,
+  savePaymentSettingsAdmin,
   saveSiteSettingsAdmin,
   saveTabAdmin,
   seedDefaultTabsAdmin,
@@ -51,17 +69,26 @@ import {
   signOutFirebase,
 } from '../lib/firebase';
 import type {
+  AdminPaymentSecrets,
   BrowseCategory,
   CategoryIconName,
   CouponRule,
   CourseItem,
+  OrderStatus,
+  PaymentOrder,
+  PaymentSettings,
+  QrStyle,
+  QrTheme,
   SiteSettings,
   Testimonial,
   ThumbnailVariant,
+  UserProfile,
 } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { ImageUploadField } from './ImageUploadField';
+import { QR_STYLE_OPTIONS, QR_THEMES, StyledQrCode } from './StyledQrCode';
 import { formatPrice } from '../utils/format';
+import { parseGoogleDriveLinks } from '../utils/googleDrive';
 
 interface AdminViewProps {
   firebaseUser: User | null;
@@ -96,7 +123,15 @@ const THUMBNAIL_VARIANTS: Array<{ value: ThumbnailVariant; label: string }> = [
   { value: 'photo', label: 'Uploaded Cover Photo' },
 ];
 
-type AdminTab = 'courses' | 'tabs' | 'coupons' | 'reviews' | 'settings';
+type AdminTab =
+  | 'courses'
+  | 'tabs'
+  | 'payments'
+  | 'orders'
+  | 'users'
+  | 'coupons'
+  | 'reviews'
+  | 'settings';
 
 export function AdminView({
   firebaseUser,
@@ -116,7 +151,23 @@ export function AdminView({
   const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>([]);
   const [coupons, setCoupons] = useState<CouponRule[]>([]);
   const [reviews, setReviews] = useState<Testimonial[]>([]);
+  const [orders, setOrders] = useState<PaymentOrder[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(defaultSettings);
+  const [paymentSettings, setPaymentSettings] =
+    useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [paymentSecrets, setPaymentSecrets] = useState<AdminPaymentSecrets>({
+    gmailUser: '',
+    gmailAppPassword: '',
+  });
+  const [showAppPassword, setShowAppPassword] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
+
+  // Orders & Users filter state
+  const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
+  const [orderBusyId, setOrderBusyId] = useState<string | null>(null);
+  const [previewScreenshot, setPreviewScreenshot] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState('');
 
   // Course / PDF editor modal state
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
@@ -153,6 +204,34 @@ export function AdminView({
       .map((t) => ({ value: t.id, label: t.label }));
   }, [homeTabs]);
 
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending').length,
+    [orders]
+  );
+
+  const filteredOrders = useMemo(
+    () => (orderFilter === 'all' ? orders : orders.filter((o) => o.status === orderFilter)),
+    [orders, orderFilter]
+  );
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.uid.toLowerCase().includes(q)
+    );
+  }, [users, userSearch]);
+
+  const previewUpiUri = useMemo(() => {
+    const id = paymentSettings.upiId.trim() || 'yourname@fam';
+    const pn = paymentSettings.payeeName.trim() || settings.siteName || 'Friendly Learning';
+    const params = new URLSearchParams({ pa: id, pn, am: '99', cu: 'INR', tn: 'Sample Preview' });
+    return `upi://pay?${params.toString()}`;
+  }, [paymentSettings.upiId, paymentSettings.payeeName, settings.siteName]);
+
   const loadAdminData = useCallback(async () => {
     if (!adminAllowed) return;
     setLoading(true);
@@ -163,6 +242,10 @@ export function AdminView({
       fetchAllCouponsAdmin(),
       fetchTestimonials(),
       fetchSiteSettings(),
+      fetchPaymentSettings(),
+      fetchAdminPaymentSecrets(),
+      fetchAllOrdersAdmin(),
+      fetchAllUsersAdmin(),
     ]);
 
     const errors: string[] = [];
@@ -182,6 +265,26 @@ export function AdminView({
       setSettings(results[4].value);
     } else if (results[4].status === 'rejected') {
       errors.push(formatReadableError(results[4].reason));
+    }
+
+    if (results[5].status === 'fulfilled' && results[5].value) {
+      setPaymentSettings(results[5].value);
+    }
+
+    if (results[6].status === 'fulfilled' && results[6].value) {
+      setPaymentSecrets(results[6].value);
+    }
+
+    if (results[7].status === 'fulfilled') {
+      setOrders(results[7].value || []);
+    } else if (results[7].status === 'rejected') {
+      errors.push(formatReadableError(results[7].reason));
+    }
+
+    if (results[8].status === 'fulfilled') {
+      setUsers(results[8].value || []);
+    } else if (results[8].status === 'rejected') {
+      errors.push(formatReadableError(results[8].reason));
     }
 
     if (errors.length > 0) {
@@ -280,6 +383,7 @@ export function AdminView({
       thumbnailUrl: '',
       thumbnailBadge: '',
       thumbnailEyebrow: '',
+      pdfUrl: '',
       modules: [],
     };
     setDescText('');
@@ -506,6 +610,70 @@ export function AdminView({
       setErrorMsg(formatReadableError(err, 'Failed to save settings.'));
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  /* ---------- PAYMENTS, QR & ORDERS ---------- */
+
+  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPayment(true);
+    setErrorMsg(null);
+    try {
+      await Promise.all([
+        savePaymentSettingsAdmin(paymentSettings),
+        saveAdminPaymentSecrets(paymentSecrets),
+      ]);
+      await onDataUpdated();
+      onNotify('Payment & QR settings saved live!');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to save payment settings.'));
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const handleApproveOrder = async (order: PaymentOrder) => {
+    setOrderBusyId(order.id);
+    setErrorMsg(null);
+    try {
+      await approveOrderAdmin(order);
+      await loadAdminData();
+      onNotify(`Approved order for ${order.userName} & unlocked!`);
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to approve order.'));
+    } finally {
+      setOrderBusyId(null);
+    }
+  };
+
+  const handleRejectOrder = async (order: PaymentOrder) => {
+    if (!confirm(`Reject payment order from ${order.userName} (UTR: ${order.utr})?`)) return;
+    setOrderBusyId(order.id);
+    setErrorMsg(null);
+    try {
+      await rejectOrderAdmin(order.id);
+      await loadAdminData();
+      onNotify('Order marked rejected');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to reject order.'));
+    } finally {
+      setOrderBusyId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!confirm('Delete this order record permanently?')) return;
+    setOrderBusyId(orderId);
+    setErrorMsg(null);
+    try {
+      await deleteOrderAdmin(orderId);
+      await loadAdminData();
+      onNotify('Order deleted');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to delete order.'));
+    } finally {
+      setOrderBusyId(null);
     }
   };
 
@@ -740,15 +908,22 @@ export function AdminView({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             { label: 'Courses & PDFs', value: courses.length },
+            { label: 'Orders', value: orders.length, badge: pendingOrdersCount > 0 ? `${pendingOrdersCount} pending` : undefined },
+            { label: 'Users', value: users.length },
             { label: 'Home Tabs', value: homeTabs.length },
-            { label: 'Coupons', value: coupons.length },
-            { label: 'Reviews', value: reviews.length },
           ].map((stat) => (
             <div
               key={stat.label}
               className="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-[#272A33] dark:bg-[#181A20]"
             >
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{stat.label}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{stat.label}</p>
+                {stat.badge && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                    {stat.badge}
+                  </span>
+                )}
+              </div>
               <p className="mt-1 text-2xl font-extrabold tabular-nums text-[#111827] dark:text-white">
                 {stat.value}
               </p>
@@ -757,12 +932,15 @@ export function AdminView({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-gray-200/70 p-1 dark:bg-[#181A20]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl bg-gray-200/70 p-1 dark:bg-[#181A20]">
             {(
               [
                 { id: 'courses', label: 'Courses & PDFs' },
                 { id: 'tabs', label: 'Home Tabs' },
+                { id: 'payments', label: 'Payments & QR' },
+                { id: 'orders', label: pendingOrdersCount > 0 ? `Orders (${pendingOrdersCount})` : 'Orders' },
+                { id: 'users', label: 'Users' },
                 { id: 'coupons', label: 'Coupons' },
                 { id: 'reviews', label: 'Reviews' },
                 { id: 'settings', label: 'Site Settings' },
@@ -845,11 +1023,17 @@ export function AdminView({
                             src={thumb}
                             alt={course.title}
                             referrerPolicy="no-referrer"
-                            className="h-12 w-20 shrink-0 rounded-lg border border-amber-200/60 object-cover dark:border-[#2C2A22]"
+                            className={`shrink-0 rounded-lg border border-amber-200/60 object-cover dark:border-[#2C2A22] ${
+                              course.category === 'suggestion-pdf' ? 'h-16 w-12' : 'h-12 w-20'
+                            }`}
                           />
                         ) : (
-                          <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-amber-100/70 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                            NO IMG
+                          <div
+                            className={`flex shrink-0 items-center justify-center rounded-lg bg-amber-100/70 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 ${
+                              course.category === 'suggestion-pdf' ? 'h-16 w-12' : 'h-12 w-20'
+                            }`}
+                          >
+                            {course.category === 'suggestion-pdf' ? 'PDF' : 'NO IMG'}
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
@@ -859,6 +1043,11 @@ export function AdminView({
                             </span>
                             {course.featured && <span>· Featured</span>}
                             {course.isNew && <span>· New</span>}
+                            {course.pdfUrl && (
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                · PDF Linked
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 truncate text-sm font-bold text-[#111827] dark:text-white">
                             {course.title}
@@ -976,6 +1165,476 @@ export function AdminView({
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* PAYMENTS & QR TAB */}
+        {tab === 'payments' && (
+          <form onSubmit={handleSavePaymentSettings} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-7">
+              <div className="space-y-4 rounded-2xl border border-amber-200/70 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#17181D]">
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-[#111827] dark:text-white">
+                  <QrCode className="h-5 w-5 text-amber-500" />
+                  FamPay / UPI Gateway Settings
+                </h2>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      FamPay / UPI ID
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentSettings.upiId}
+                      onChange={(e) =>
+                        setPaymentSettings({ ...paymentSettings, upiId: e.target.value })
+                      }
+                      placeholder="e.g. yourname@fam"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 font-mono text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Payee Display Name
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentSettings.payeeName}
+                      onChange={(e) =>
+                        setPaymentSettings({ ...paymentSettings, payeeName: e.target.value })
+                      }
+                      placeholder="e.g. Friendly Learning"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Payment Support Mobile (WhatsApp)
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentSettings.supportMobile}
+                      onChange={(e) =>
+                        setPaymentSettings({ ...paymentSettings, supportMobile: e.target.value })
+                      }
+                      placeholder="10-digit mobile number"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-[#111827] dark:border-[#2C2A22] dark:bg-[#12141A] dark:text-gray-200">
+                      <input
+                        type="checkbox"
+                        checked={paymentSettings.autoVerifyEnabled}
+                        onChange={(e) =>
+                          setPaymentSettings({
+                            ...paymentSettings,
+                            autoVerifyEnabled: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 accent-amber-500"
+                      />
+                      Enable Auto UTR Verify
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Netlify Auto-Verify Endpoint URL
+                  </label>
+                  <input
+                    type="url"
+                    value={paymentSettings.verifyEndpointUrl}
+                    onChange={(e) =>
+                      setPaymentSettings({ ...paymentSettings, verifyEndpointUrl: e.target.value })
+                    }
+                    placeholder="https://your-site.netlify.app/.netlify/functions/verify-payment"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                  <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                    Leave blank if you want to approve orders manually with 1 click in the Orders tab.
+                  </p>
+                </div>
+              </div>
+
+              {/* Admin-only Gmail credentials */}
+              <div className="space-y-4 rounded-2xl border border-amber-200/70 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#17181D]">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                    Gmail Auto-Verify Reference (Admin-Only Private)
+                  </h3>
+                  <p className="mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                    Strictly locked so only your admin account can read/edit. For maximum safety, also add these exact keys as{' '}
+                    <code className="rounded bg-amber-100 px-1 font-mono text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                      GMAIL_USER
+                    </code>{' '}
+                    and{' '}
+                    <code className="rounded bg-amber-100 px-1 font-mono text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                      GMAIL_APP_PASSWORD
+                    </code>{' '}
+                    in Netlify Environment Variables (the backend never receives passwords from student browsers).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      FamPay Alert Gmail ID
+                    </label>
+                    <input
+                      type="email"
+                      value={paymentSecrets.gmailUser}
+                      onChange={(e) =>
+                        setPaymentSecrets({ ...paymentSecrets, gmailUser: e.target.value })
+                      }
+                      placeholder="yourname@gmail.com"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      16-Char Gmail App Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAppPassword ? 'text' : 'password'}
+                        value={paymentSecrets.gmailAppPassword}
+                        onChange={(e) =>
+                          setPaymentSecrets({
+                            ...paymentSecrets,
+                            gmailAppPassword: e.target.value,
+                          })
+                        }
+                        placeholder="abcd efgh ijkl mnop"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 pr-10 font-mono text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAppPassword((s) => !s)}
+                        aria-label={showAppPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-gray-400 hover:text-gray-600"
+                      >
+                        {showAppPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* QR Customization */}
+              <div className="space-y-4 rounded-2xl border border-amber-200/70 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#17181D]">
+                <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                  QR Code Theme, Style &amp; Center Logo
+                </h3>
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Choose QR Theme
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {(Object.keys(QR_THEMES) as QrTheme[]).map((key) => {
+                      const theme = QR_THEMES[key];
+                      const active = paymentSettings.qrTheme === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setPaymentSettings({ ...paymentSettings, qrTheme: key })}
+                          className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                            active
+                              ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200'
+                              : 'border-gray-200 text-gray-700 hover:border-amber-300 dark:border-[#2C2A22] dark:text-gray-300'
+                          }`}
+                        >
+                          <span
+                            style={{ background: theme.swatch }}
+                            className="h-5 w-5 shrink-0 rounded-full shadow-inner"
+                          />
+                          <span className="truncate">{theme.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Dot Shape Style
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {QR_STYLE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setPaymentSettings({ ...paymentSettings, qrStyle: opt.id as QrStyle })
+                        }
+                        className={`cursor-pointer rounded-xl border px-4 py-2 text-xs font-semibold ${
+                          paymentSettings.qrStyle === opt.id
+                            ? 'border-amber-500 bg-gradient-to-r from-amber-400 to-yellow-500 text-[#111827]'
+                            : 'border-gray-200 text-gray-600 hover:border-amber-300 dark:border-[#2C2A22] dark:text-gray-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ImageUploadField
+                  label="QR Center Logo (optional)"
+                  value={paymentSettings.qrLogoUrl}
+                  onChange={(qrLogoUrl) => setPaymentSettings({ ...paymentSettings, qrLogoUrl })}
+                  aspect="square"
+                  maxWidth={220}
+                  maxHeight={220}
+                  maxBytes={70_000}
+                  helperText="Square logo shown cleanly inside the middle of the QR code"
+                />
+
+                <button
+                  type="submit"
+                  disabled={savingPayment}
+                  className="btn-yellow flex h-11 cursor-pointer items-center gap-2 rounded-xl px-6 text-sm font-bold disabled:opacity-60"
+                >
+                  <Check className="h-4 w-4" />
+                  {savingPayment ? 'Saving…' : 'Save Payment & QR Settings'}
+                </button>
+              </div>
+            </div>
+
+            {/* Live Branded QR Preview */}
+            <div className="lg:col-span-5">
+              <div className="sticky top-24 rounded-2xl border border-amber-200/80 bg-white p-6 text-center dark:border-[#2C2A22] dark:bg-[#17181D]">
+                <p className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  Live Checkout QR Preview
+                </p>
+                <h3 className="mt-1 text-base font-extrabold text-[#111827] dark:text-white">
+                  {paymentSettings.payeeName || settings.siteName}
+                </h3>
+                <p className="mb-4 font-mono text-xs text-gray-500 dark:text-gray-400">
+                  {paymentSettings.upiId || 'yourname@fam'}
+                </p>
+
+                <StyledQrCode
+                  value={previewUpiUri}
+                  theme={paymentSettings.qrTheme}
+                  style={paymentSettings.qrStyle}
+                  logoUrl={paymentSettings.qrLogoUrl}
+                  size={220}
+                  showDownload
+                  downloadFileName="branded-upi-qr-preview.png"
+                  caption="Scannable NPCI UPI QR · Sample ₹99"
+                />
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* ORDERS TAB */}
+        {tab === 'orders' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setOrderFilter(st)}
+                  className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-bold capitalize ${
+                    orderFilter === st
+                      ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#111827]'
+                      : 'border border-gray-200 bg-white text-gray-600 dark:border-[#2C2A22] dark:bg-[#17181D] dark:text-gray-300'
+                  }`}
+                >
+                  {st}
+                  {st === 'pending' && pendingOrdersCount > 0 ? ` (${pendingOrdersCount})` : ''}
+                </button>
+              ))}
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]">
+              {loading ? (
+                <p className="p-8 text-center text-sm text-gray-500">Loading orders…</p>
+              ) : filteredOrders.length === 0 ? (
+                <p className="p-8 text-center text-sm text-gray-500">
+                  No payment orders yet in this view.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-100 dark:divide-[#272A33]">
+                  {filteredOrders.map((order) => (
+                    <div
+                      key={order.id}
+                      className="flex flex-col justify-between gap-4 p-4 lg:flex-row lg:items-center"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              order.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : order.status === 'rejected'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                            }`}
+                          >
+                            {order.status}
+                          </span>
+                          <span className="text-sm font-extrabold tabular-nums text-[#111827] dark:text-white">
+                            ₹{order.amountINR}
+                          </span>
+                          {order.orderRef && (
+                            <span className="rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                              ID: {order.orderRef}
+                            </span>
+                          )}
+                          <span className="rounded-md bg-gray-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-gray-700 dark:bg-[#242731] dark:text-gray-200">
+                            UTR: {order.utr}
+                          </span>
+                        </div>
+                        <p className="truncate text-sm font-bold text-[#111827] dark:text-white">
+                          {order.courseTitle}
+                        </p>
+                        <p className="text-xs text-gray-600 dark:text-gray-400">
+                          {order.userName} · {order.userEmail || order.userId} · {order.createdAtLabel}
+                        </p>
+                        {order.verifyMessage && (
+                          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            {order.verifyMessage}
+                          </p>
+                        )}
+                        {order.payerNote && (
+                          <p className="text-[11px] text-gray-500">Note: {order.payerNote}</p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap shrink-0 items-center gap-2">
+                        {order.screenshotUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewScreenshot(order.screenshotUrl || null)}
+                            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Screenshot
+                          </button>
+                        )}
+                        {order.status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={orderBusyId === order.id}
+                            onClick={() => handleApproveOrder(order)}
+                            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Unlock
+                          </button>
+                        )}
+                        {order.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={orderBusyId === order.id}
+                            onClick={() => handleRejectOrder(order)}
+                            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={orderBusyId === order.id}
+                          onClick={() => handleDeleteOrder(order.id)}
+                          aria-label="Delete order"
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* USERS TAB */}
+        {tab === 'users' && (
+          <div className="space-y-4">
+            <div className="relative max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search students by name or email…"
+                className="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#17181D] dark:text-white"
+              />
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]">
+              {loading ? (
+                <p className="p-8 text-center text-sm text-gray-500">Loading users…</p>
+              ) : filteredUsers.length === 0 ? (
+                <div className="p-8 text-center">
+                  <Users className="mx-auto h-9 w-9 text-gray-300 dark:text-gray-600" />
+                  <p className="mt-2 text-sm text-gray-500">
+                    No registered users found yet. Users appear here automatically once they sign in with Google.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100 dark:divide-[#272A33]">
+                  {filteredUsers.map((u) => (
+                    <div
+                      key={u.uid}
+                      className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {u.photoUrl ? (
+                          <img
+                            src={u.photoUrl}
+                            alt={u.name}
+                            referrerPolicy="no-referrer"
+                            className="h-10 w-10 shrink-0 rounded-full border border-amber-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-sm font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                            {(u.name || 'S')[0].toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-bold text-[#111827] dark:text-white">
+                              {u.name}
+                            </p>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                u.role === 'admin'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                  : 'bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-300'
+                              }`}
+                            >
+                              {u.role}
+                            </span>
+                          </div>
+                          <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                            {u.email}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          {u.enrolledCount} unlocked
+                        </span>
+                        <span>Joined: {u.joinedAtLabel}</span>
+                        <span>Last login: {u.lastLoginLabel}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1270,7 +1929,11 @@ export function AdminView({
 
             <div className="mt-4 space-y-4">
               <ImageUploadField
-                label="Cover Page / Thumbnail Image"
+                label={
+                  editingCourse.category === 'suggestion-pdf'
+                    ? 'PDF Cover Page (Vertical / Portrait 3:4)'
+                    : 'Cover Page / Thumbnail Image'
+                }
                 value={editingCourse.thumbnailUrl || ''}
                 onChange={(thumbnailUrl) =>
                   setEditingCourse({
@@ -1279,11 +1942,15 @@ export function AdminView({
                     thumbnailType: thumbnailUrl ? 'photo' : 'class10-full',
                   })
                 }
-                aspect="video"
-                maxWidth={760}
-                maxHeight={460}
+                aspect={editingCourse.category === 'suggestion-pdf' ? 'portrait' : 'video'}
+                maxWidth={editingCourse.category === 'suggestion-pdf' ? 540 : 760}
+                maxHeight={editingCourse.category === 'suggestion-pdf' ? 720 : 460}
                 maxBytes={115_000}
-                helperText="Upload course or PDF cover photo directly from gallery"
+                helperText={
+                  editingCourse.category === 'suggestion-pdf'
+                    ? 'Portrait top-to-bottom cover looks best for PDFs (auto-compressed)'
+                    : 'Upload course cover photo directly from gallery'
+                }
               />
 
               <div>
@@ -1388,6 +2055,39 @@ export function AdminView({
                   }
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  <Link2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  PDF / Google Drive Download Link (shown after payment)
+                </label>
+                <input
+                  type="url"
+                  value={editingCourse.pdfUrl || ''}
+                  onChange={(e) =>
+                    setEditingCourse({ ...editingCourse, pdfUrl: e.target.value })
+                  }
+                  placeholder="https://drive.google.com/file/d/YOUR_FILE_ID/view?usp=sharing"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+                {(() => {
+                  const parsed = parseGoogleDriveLinks(editingCourse.pdfUrl);
+                  if (!parsed) {
+                    return (
+                      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                        Paste a Google Drive share link (set Drive access to &ldquo;Anyone with the link&rdquo;). Students get a direct Download PDF button after unlocking.
+                      </p>
+                    );
+                  }
+                  return (
+                    <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {parsed.isDrive && parsed.fileId
+                        ? `Google Drive link detected! Direct download ready (File ID: ${parsed.fileId.slice(0, 12)}…)`
+                        : 'Direct PDF download link ready.'}
+                    </p>
+                  );
+                })()}
               </div>
 
               <div>
@@ -1619,6 +2319,37 @@ export function AdminView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Payment Screenshot Viewer Modal */}
+      {previewScreenshot && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Payment Screenshot"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewScreenshot(null)}
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            aria-label="Close screenshot"
+          />
+          <div className="relative z-10 max-h-[90vh] max-w-lg overflow-hidden rounded-3xl bg-white p-3 shadow-2xl dark:bg-[#181A20]">
+            <button
+              type="button"
+              onClick={() => setPreviewScreenshot(null)}
+              aria-label="Close"
+              className="absolute right-4 top-4 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={previewScreenshot}
+              alt="Payment screenshot"
+              className="max-h-[82vh] w-auto rounded-2xl object-contain"
+            />
+          </div>
         </div>
       )}
     </div>

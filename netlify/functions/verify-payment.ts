@@ -1,0 +1,341 @@
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
+
+interface NetlifyEvent {
+  httpMethod: string;
+  headers?: Record<string, string | undefined>;
+  body?: string | null;
+}
+
+interface NetlifyResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+function buildCorsHeaders(origin?: string): Record<string, string> {
+  const configured = (process.env.ALLOWED_ORIGIN || '').trim();
+  const allowedList = [
+    configured,
+    'https://myselfdiyan1-hue.github.io',
+    'http://localhost:3000',
+    'http://localhost:5173',
+  ].filter(Boolean);
+
+  const allowOrigin =
+    origin && allowedList.includes(origin)
+      ? origin
+      : allowedList[0] || 'https://myselfdiyan1-hue.github.io';
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Content-Type': 'application/json',
+    Vary: 'Origin',
+  };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function amountMatches(haystack: string, expectedAmount: number): boolean {
+  const rounded = Math.round(expectedAmount);
+  const formattedTwoDec = expectedAmount.toFixed(2);
+  const patterns = [
+    new RegExp(`(?:₹|rs\\.?|inr)\\s*${escapeRegExp(formattedTwoDec)}(?:\\b|[^0-9])`, 'i'),
+    new RegExp(`(?:₹|rs\\.?|inr)\\s*${rounded}(?:\\.0{1,2})?(?:\\b|[^0-9])`, 'i'),
+    new RegExp(`\\b${rounded}(?:\\.00)?\\b`),
+  ];
+  return patterns.some((re) => re.test(haystack));
+}
+
+function looksLikePaymentCreditEmail(subject: string, text: string): boolean {
+  const lower = `${subject}\n${text}`.toLowerCase();
+  const creditKeywords = [
+    'received',
+    'credited',
+    'paid you',
+    'payment',
+    'fampay',
+    'famapp',
+    'upi',
+    'utr',
+    'rrn',
+    'ref',
+  ];
+  return creditKeywords.some((kw) => lower.includes(kw));
+}
+
+/**
+ * Extracts a 12-digit UPI UTR / RRN number from FamPay or bank alert emails.
+ */
+function extractUtrFromEmail(haystack: string): string | null {
+  const labeled = haystack.match(
+    /(?:utr|rrn|upi\s*ref(?:erence)?(?:\s*no\.?|\s*id)?|ref(?:erence)?\s*(?:no\.?|id|#))\s*[:\-]?\s*([A-Z0-9]{10,22})/i
+  );
+  if (labeled?.[1]) {
+    return labeled[1].toUpperCase();
+  }
+  const twelveDigit = haystack.match(/\b(\d{12})\b/);
+  return twelveDigit?.[1] || null;
+}
+
+export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
+  const origin = event.headers?.origin || event.headers?.Origin;
+  const headers = buildCorsHeaders(origin);
+
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 204, headers, body: '' };
+  }
+
+  if (event.httpMethod !== 'POST') {
+    return {
+      statusCode: 405,
+      headers,
+      body: JSON.stringify({ status: 'error', message: 'Method not allowed. Use POST.' }),
+    };
+  }
+
+  const gmailUser = (process.env.GMAIL_USER || '').trim();
+  const gmailAppPassword = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+
+  if (!gmailUser || !gmailAppPassword) {
+    return {
+      statusCode: 200,
+      headers,
+      body: JSON.stringify({
+        status: 'not_configured',
+        message:
+          'Auto-verification backend is not configured yet. Set GMAIL_USER and GMAIL_APP_PASSWORD in Netlify Environment Variables.',
+      }),
+    };
+  }
+
+  let body: {
+    utr?: unknown;
+    orderRef?: unknown;
+    amount?: unknown;
+    startedAt?: unknown;
+    excludeUtrs?: unknown;
+  } = {};
+  try {
+    body = event.body ? (JSON.parse(event.body) as typeof body) : {};
+  } catch {
+    return {
+      statusCode: 400,
+      headers,
+      body: JSON.stringify({ status: 'error', message: 'Invalid JSON request body.' }),
+    };
+  }
+
+  const utr = typeof body.utr === 'string' ? body.utr.trim().toUpperCase() : '';
+  const orderRef =
+    typeof body.orderRef === 'string' ? body.orderRef.trim().toUpperCase() : '';
+  const amount = Number(body.amount);
+  const startedAtNum = Number(body.startedAt);
+  const startedAt =
+    Number.isFinite(startedAtNum) && startedAtNum > 0
+      ? startedAtNum
+      : Date.now() - 15 * 60 * 1000;
+
+  const excludeUtrs = new Set<string>(
+    Array.isArray(body.excludeUtrs)
+      ? body.excludeUtrs
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().toUpperCase())
+      : []
+  );
+
+  const hasUtr = utr.length > 0;
+  const hasOrderRef = orderRef.length > 0;
+
+  if (!hasUtr && !hasOrderRef) {
+    return {
+      statusCode: 400,
+      headers,
+      body: JSON.stringify({
+        status: 'error',
+        message: 'Provide either an Order ID (orderRef) or a UTR number.',
+      }),
+    };
+  }
+
+  if (hasUtr && !/^[A-Z0-9]{6,32}$/.test(utr)) {
+    return {
+      statusCode: 400,
+      headers,
+      body: JSON.stringify({
+        status: 'error',
+        message: 'Please enter a valid 6–32 character alphanumeric UTR / reference ID.',
+      }),
+    };
+  }
+
+  if (hasOrderRef && !/^FL-[A-Z0-9]{4,16}$/.test(orderRef)) {
+    return {
+      statusCode: 400,
+      headers,
+      body: JSON.stringify({
+        status: 'error',
+        message: 'Invalid Order ID format.',
+      }),
+    };
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+    return {
+      statusCode: 400,
+      headers,
+      body: JSON.stringify({
+        status: 'error',
+        message: 'Invalid payment amount.',
+      }),
+    };
+  }
+
+  const client = new ImapFlow({
+    host: 'imap.gmail.com',
+    port: 993,
+    secure: true,
+    auth: {
+      user: gmailUser,
+      pass: gmailAppPassword,
+    },
+    logger: false,
+  });
+
+  let lock: { release: () => void } | null = null;
+  try {
+    await client.connect();
+    lock = await client.getMailboxLock('INBOX');
+
+    const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const uids = await client.search({ since }, { uid: true });
+    const recentUids = uids.slice(-45).reverse();
+
+    // Two-pass check when polling by orderRef so an exact Order ID match always wins over amount-only
+    let fallbackFreshMatch: { extractedUtr: string; emailDateMs: number } | null = null;
+
+    for (const uid of recentUids) {
+      const msg = await client.fetchOne(uid, { source: true, internalDate: true }, { uid: true });
+      if (!msg || !msg.source) continue;
+
+      const parsed = await simpleParser(msg.source);
+      const subject = parsed.subject || '';
+      const textBody = parsed.text || '';
+      const combined = `${subject}\n${textBody}`;
+      const combinedUpper = combined.toUpperCase();
+
+      if (!amountMatches(combined, amount)) continue;
+
+      const emailDateMs =
+        parsed.date?.getTime() ||
+        (msg.internalDate instanceof Date ? msg.internalDate.getTime() : 0);
+
+      // Mode 1: Explicit manual UTR match (exact UTR + exact amount)
+      if (hasUtr) {
+        if (combinedUpper.includes(utr)) {
+          return {
+            statusCode: 200,
+            headers,
+            body: JSON.stringify({
+              status: 'verified',
+              matchType: 'utr',
+              utr,
+              extractedUtr: extractUtrFromEmail(combined) || utr,
+              matchedAmount: amount,
+              message: 'Payment verified in Gmail inbox using UTR! Unlocking now.',
+            }),
+          };
+        }
+        continue;
+      }
+
+      // Mode 2: Automatic Order ID / FamPay email match (no manual UTR typing needed)
+      if (!looksLikePaymentCreditEmail(subject, textBody)) continue;
+
+      const extractedUtr = extractUtrFromEmail(combined);
+      if (extractedUtr && excludeUtrs.has(extractedUtr)) continue;
+
+      // Best match: exact Order ID note inside email + exact amount
+      if (hasOrderRef && combinedUpper.includes(orderRef)) {
+        return {
+          statusCode: 200,
+          headers,
+          body: JSON.stringify({
+            status: 'verified',
+            matchType: 'order_ref',
+            orderRef,
+            extractedUtr: extractedUtr || orderRef,
+            matchedAmount: amount,
+            message: `Payment matched Order ${orderRef}! Auto-unlocking now.`,
+          }),
+        };
+      }
+
+      // Secondary auto match: fresh FamPay/UPI email received AFTER checkout started with exact amount + UTR
+      if (
+        !fallbackFreshMatch &&
+        extractedUtr &&
+        emailDateMs > 0 &&
+        emailDateMs >= startedAt - 60_000
+      ) {
+        fallbackFreshMatch = { extractedUtr, emailDateMs };
+      }
+    }
+
+    if (!hasUtr && fallbackFreshMatch) {
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({
+          status: 'verified',
+          matchType: 'amount_time',
+          orderRef,
+          extractedUtr: fallbackFreshMatch.extractedUtr,
+          matchedAmount: amount,
+          message: `Payment detected (UTR: ${fallbackFreshMatch.extractedUtr})! Unlocking now.`,
+        }),
+      };
+    }
+
+    return {
+      statusCode: 200,
+      headers,
+      body: JSON.stringify({
+        status: 'pending',
+        orderRef: hasOrderRef ? orderRef : undefined,
+        utr: hasUtr ? utr : undefined,
+        message: hasUtr
+          ? 'Payment email not received yet. Saved as pending for quick admin approval or retry shortly.'
+          : 'Waiting for FamPay/UPI payment email…',
+      }),
+    };
+  } catch (err) {
+    console.error('Payment verification error:', err instanceof Error ? err.message : 'Unknown');
+    return {
+      statusCode: 200,
+      headers,
+      body: JSON.stringify({
+        status: 'error',
+        message:
+          'Could not check Gmail inbox right now. Try entering UTR manually or submit for admin approval.',
+      }),
+    };
+  } finally {
+    if (lock) {
+      try {
+        lock.release();
+      } catch {
+        // ignore unlock failure
+      }
+    }
+    try {
+      await client.logout();
+    } catch {
+      // ignore logout failure
+    }
+  }
+}

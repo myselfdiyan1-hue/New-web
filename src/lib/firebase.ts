@@ -31,12 +31,19 @@ import {
   INITIAL_TESTIMONIALS,
 } from '../data/catalog';
 import type {
+  AdminPaymentSecrets,
   BrowseCategory,
   CategoryIconName,
   CouponRule,
   CourseItem,
+  OrderStatus,
+  PaymentOrder,
+  PaymentSettings,
+  QrStyle,
+  QrTheme,
   SiteSettings,
   Testimonial,
+  UserProfile,
 } from '../types';
 
 export const ADMIN_EMAIL = 'myselfdiyan1@gmail.com';
@@ -52,6 +59,17 @@ const VALID_ICONS: CategoryIconName[] = [
   'clipboard',
   'headphones',
 ];
+
+const VALID_QR_THEMES: QrTheme[] = [
+  'amber',
+  'obsidian',
+  'emerald',
+  'indigo',
+  'crimson',
+  'sunset',
+];
+
+const VALID_QR_STYLES: QrStyle[] = ['squares', 'rounded', 'dots'];
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -170,6 +188,27 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   helplineTertiary: '8918351626',
 };
 
+export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
+  upiId: '',
+  payeeName: 'Friendly Learning',
+  supportMobile: '6295716501',
+  qrTheme: 'amber',
+  qrStyle: 'rounded',
+  qrLogoUrl: '',
+  autoVerifyEnabled: true,
+  verifyEndpointUrl: '',
+};
+
+function nowLabel(): string {
+  return new Date().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function sanitizeSlug(input: string, fallbackPrefix: string): string {
   const cleaned = input
     .toLowerCase()
@@ -195,6 +234,18 @@ function sanitizeImageUrl(url: string | undefined, maxLen: number): string {
     return trimmed;
   }
   throw new Error('Invalid image URL. Please upload a photo or paste a valid https:// link.');
+}
+
+function sanitizeHttpUrl(url: string | undefined, maxLen: number): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length > maxLen) {
+    throw new Error('URL is too long.');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  throw new Error('Link must start with https:// or http://');
 }
 
 function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
@@ -233,7 +284,8 @@ function sanitizeCoursePayload(course: CourseItem) {
     thumbnailEyebrow: (course.thumbnailEyebrow || '').trim().slice(0, 80),
     thumbnailBadge: (course.thumbnailBadge || '').trim().slice(0, 80),
     actionLabel: (course.actionLabel || '').trim().slice(0, 40),
-    whatsappUrl: (course.whatsappUrl || '').trim().slice(0, 500),
+    whatsappUrl: sanitizeHttpUrl(course.whatsappUrl, 500),
+    pdfUrl: sanitizeHttpUrl(course.pdfUrl, 500),
     modules: (course.modules || []).slice(0, 40),
   };
 }
@@ -368,6 +420,7 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
         thumbnailBadge: data.thumbnailBadge ? String(data.thumbnailBadge) : undefined,
         actionLabel: data.actionLabel ? String(data.actionLabel) : undefined,
         whatsappUrl: data.whatsappUrl ? String(data.whatsappUrl) : undefined,
+        pdfUrl: data.pdfUrl ? String(data.pdfUrl) : undefined,
         modules: Array.isArray(data.modules) ? data.modules : [],
       } as CourseItem;
     });
@@ -611,7 +664,7 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
       logoUrl: sanitizeImageUrl(settings.logoUrl, 140000),
       aboutImageUrl: sanitizeImageUrl(settings.aboutImageUrl, 220000),
       aboutText: cleanAbout,
-      whatsappGroupUrl: (settings.whatsappGroupUrl || '').trim().slice(0, 500),
+      whatsappGroupUrl: sanitizeHttpUrl(settings.whatsappGroupUrl, 500),
       helplinePrimary: cleanPrimary,
       helplineSecondary: (settings.helplineSecondary || '').trim().slice(0, 20),
       helplineTertiary: (settings.helplineTertiary || '').trim().slice(0, 20),
@@ -619,6 +672,298 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/* ================= PAYMENT SETTINGS & ADMIN SECRETS ================= */
+
+export async function fetchPaymentSettings(): Promise<PaymentSettings | null> {
+  const path = 'settings/payment';
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'payment'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      upiId: String(data.upiId || ''),
+      payeeName: String(data.payeeName || DEFAULT_PAYMENT_SETTINGS.payeeName),
+      supportMobile: String(data.supportMobile || DEFAULT_PAYMENT_SETTINGS.supportMobile),
+      qrTheme: VALID_QR_THEMES.includes(data.qrTheme) ? data.qrTheme : 'amber',
+      qrStyle: VALID_QR_STYLES.includes(data.qrStyle) ? data.qrStyle : 'rounded',
+      qrLogoUrl: String(data.qrLogoUrl || ''),
+      autoVerifyEnabled: data.autoVerifyEnabled !== false,
+      verifyEndpointUrl: String(data.verifyEndpointUrl || ''),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function savePaymentSettingsAdmin(settings: PaymentSettings): Promise<void> {
+  const path = 'settings/payment';
+  try {
+    await setDoc(doc(db, 'settings', 'payment'), {
+      upiId: (settings.upiId || '').trim().slice(0, 120),
+      payeeName: (settings.payeeName || DEFAULT_PAYMENT_SETTINGS.payeeName).trim().slice(0, 80),
+      supportMobile: (settings.supportMobile || '').trim().slice(0, 20),
+      qrTheme: VALID_QR_THEMES.includes(settings.qrTheme) ? settings.qrTheme : 'amber',
+      qrStyle: VALID_QR_STYLES.includes(settings.qrStyle) ? settings.qrStyle : 'rounded',
+      qrLogoUrl: sanitizeImageUrl(settings.qrLogoUrl, 140000),
+      autoVerifyEnabled: Boolean(settings.autoVerifyEnabled),
+      verifyEndpointUrl: sanitizeHttpUrl(settings.verifyEndpointUrl, 300),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchAdminPaymentSecrets(): Promise<AdminPaymentSecrets | null> {
+  const path = 'adminSecrets/payment';
+  try {
+    const snap = await getDoc(doc(db, 'adminSecrets', 'payment'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      gmailUser: String(data.gmailUser || ''),
+      gmailAppPassword: String(data.gmailAppPassword || ''),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveAdminPaymentSecrets(secrets: AdminPaymentSecrets): Promise<void> {
+  const path = 'adminSecrets/payment';
+  try {
+    await setDoc(doc(db, 'adminSecrets', 'payment'), {
+      gmailUser: (secrets.gmailUser || '').trim().slice(0, 120),
+      gmailAppPassword: (secrets.gmailAppPassword || '').replace(/\s+/g, '').slice(0, 64),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/* ================= PAYMENT ORDERS ================= */
+
+function mapOrderDoc(id: string, data: Record<string, unknown>): PaymentOrder {
+  const status: OrderStatus =
+    data.status === 'approved' || data.status === 'rejected' ? data.status : 'pending';
+  return {
+    id,
+    orderRef: data.orderRef ? String(data.orderRef) : undefined,
+    userId: String(data.userId || ''),
+    userName: String(data.userName || 'Student'),
+    userEmail: String(data.userEmail || ''),
+    courseId: String(data.courseId || ''),
+    courseTitle: String(data.courseTitle || 'Course'),
+    amountINR: Number(data.amountINR || 0),
+    currency: data.currency === 'BDT' || data.currency === 'USD' ? data.currency : 'INR',
+    couponCode: data.couponCode ? String(data.couponCode) : undefined,
+    utr: String(data.utr || ''),
+    payerNote: data.payerNote ? String(data.payerNote) : undefined,
+    screenshotUrl: data.screenshotUrl ? String(data.screenshotUrl) : undefined,
+    status,
+    verifyMessage: data.verifyMessage ? String(data.verifyMessage) : undefined,
+    createdAtLabel: String(data.createdAtLabel || 'Recently'),
+    updatedAtLabel: data.updatedAtLabel ? String(data.updatedAtLabel) : undefined,
+  };
+}
+
+export async function createPaymentOrder(
+  order: Omit<PaymentOrder, 'id' | 'status' | 'createdAtLabel' | 'updatedAtLabel'>
+): Promise<string> {
+  const safeId = `ord-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const path = `orders/${safeId}`;
+  try {
+    const cleanUtr = order.utr.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+    if (cleanUtr.length < 6) {
+      throw new Error('Please enter a valid UTR / transaction reference (at least 6 characters).');
+    }
+    const label = nowLabel();
+    await setDoc(doc(db, 'orders', safeId), {
+      orderRef: (order.orderRef || '').trim().toUpperCase().slice(0, 24),
+      userId: order.userId,
+      userName: (order.userName || 'Student').trim().slice(0, 80),
+      userEmail: (order.userEmail || '').trim().slice(0, 120),
+      courseId: order.courseId.slice(0, 128),
+      courseTitle: order.courseTitle.trim().slice(0, 140),
+      amountINR: Math.max(0, Math.min(100000, Number(order.amountINR) || 0)),
+      currency: order.currency,
+      couponCode: (order.couponCode || '').trim().slice(0, 30),
+      utr: cleanUtr,
+      payerNote: (order.payerNote || '').trim().slice(0, 200),
+      screenshotUrl: sanitizeImageUrl(order.screenshotUrl, 220000),
+      status: 'pending',
+      verifyMessage: (order.verifyMessage || 'Waiting for verification').trim().slice(0, 240),
+      createdAtLabel: label,
+      updatedAtLabel: label,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return safeId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchAllOrdersAdmin(): Promise<PaymentOrder[]> {
+  const path = 'orders';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(100)));
+    return snap.docs
+      .map((d) => mapOrderDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.id.localeCompare(a.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchUserOrders(uid: string): Promise<PaymentOrder[]> {
+  const path = 'orders';
+  try {
+    const q = query(collection(db, path), where('userId', '==', uid), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapOrderDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.id.localeCompare(a.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function approveOrderAdmin(order: PaymentOrder, message?: string): Promise<void> {
+  const path = `orders/${order.id}`;
+  try {
+    const label = nowLabel();
+    await updateDoc(doc(db, 'orders', order.id), {
+      status: 'approved',
+      verifyMessage: (message || 'Approved by admin — course unlocked').slice(0, 240),
+      updatedAtLabel: label,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (order.userId && order.courseId) {
+      try {
+        await setDoc(doc(db, 'users', order.userId, 'enrollments', order.courseId), {
+          courseId: order.courseId,
+          userId: order.userId,
+          enrolledAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore if course doc was deleted; order still marked approved
+      }
+      try {
+        const enrollSnap = await getDocs(
+          query(collection(db, 'users', order.userId, 'enrollments'), limit(100))
+        );
+        const userRef = doc(db, 'users', order.userId);
+        const userDoc = await getDoc(userRef);
+        if (userDoc.exists()) {
+          await updateDoc(userRef, {
+            enrolledCount: enrollSnap.size,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Ignore count sync failure
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function rejectOrderAdmin(orderId: string, reason?: string): Promise<void> {
+  const path = `orders/${orderId}`;
+  try {
+    await updateDoc(doc(db, 'orders', orderId), {
+      status: 'rejected',
+      verifyMessage: (reason || 'Payment not found — please contact support').slice(0, 240),
+      updatedAtLabel: nowLabel(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteOrderAdmin(orderId: string): Promise<void> {
+  const path = `orders/${orderId}`;
+  try {
+    await deleteDoc(doc(db, 'orders', orderId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ================= USER PROFILES ================= */
+
+export async function upsertUserProfile(user: User, enrolledCount = 0): Promise<void> {
+  const path = `users/${user.uid}`;
+  try {
+    const ref = doc(db, 'users', user.uid);
+    const snap = await getDoc(ref);
+    const label = nowLabel();
+    const safePhoto =
+      user.photoURL && /^https?:\/\//i.test(user.photoURL)
+        ? user.photoURL.slice(0, 500)
+        : '';
+    const safeName = (user.displayName || user.email?.split('@')[0] || 'Student').slice(0, 80);
+    const safeEmail = (user.email || '').slice(0, 120);
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        name: safeName,
+        email: safeEmail,
+        photoUrl: safePhoto,
+        role: isAdminUser(user) ? 'admin' : 'student',
+        enrolledCount: Math.max(0, Math.min(1000, enrolledCount)),
+        joinedAtLabel: label,
+        lastLoginLabel: label,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        name: safeName,
+        email: safeEmail,
+        photoUrl: safePhoto,
+        enrolledCount: Math.max(
+          Number(snap.data().enrolledCount || 0),
+          Math.max(0, Math.min(1000, enrolledCount))
+        ),
+        lastLoginLabel: label,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    // Non-blocking profile sync — log quietly
+    console.warn('User profile sync skipped:', formatReadableError(error));
+  }
+}
+
+export async function fetchAllUsersAdmin(): Promise<UserProfile[]> {
+  const path = 'users';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: String(data.uid || d.id),
+        name: String(data.name || 'Student'),
+        email: String(data.email || ''),
+        photoUrl: data.photoUrl ? String(data.photoUrl) : undefined,
+        role: data.role === 'admin' ? 'admin' : 'student',
+        enrolledCount: Number(data.enrolledCount || 0),
+        joinedAtLabel: String(data.joinedAtLabel || 'Recently'),
+        lastLoginLabel: String(data.lastLoginLabel || 'Recently'),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 

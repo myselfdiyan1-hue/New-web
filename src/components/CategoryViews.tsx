@@ -417,10 +417,17 @@ export function CategoryViews({
           </p>
         </div>
       ) : (
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <div
+        className={
+          category === 'suggestion-pdf'
+            ? 'grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 lg:grid-cols-4'
+            : 'grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3'
+        }
+      >
         {items.map((course, idx) => {
           const isEnrolled = enrolledIds.includes(course.id);
           const isFreeResource = category === 'free-classes';
+          const isPdf = course.category === 'suggestion-pdf';
 
           const handleClick = () => {
             if (isFreeResource) {
@@ -438,7 +445,14 @@ export function CategoryViews({
               className="animate-card-rise hover-lift group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-amber-200/70 bg-white hover:border-amber-400 dark:border-[#2C2A22] dark:bg-[#17181D] dark:hover:border-amber-400/60"
             >
               <div className="p-2.5 pb-0">
-                <CourseThumbnail item={course} className="aspect-[16/9] w-full rounded-xl" />
+                <CourseThumbnail
+                  item={course}
+                  className={
+                    isPdf
+                      ? 'aspect-[3/4] w-full rounded-xl shadow-sm'
+                      : 'aspect-[16/9] w-full rounded-xl'
+                  }
+                />
               </div>
 
               <div className="flex flex-1 flex-col p-4">

@@ -2,6 +2,11 @@
   command = "npm run build"
   publish = "dist"
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["imapflow", "mailparser"]
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

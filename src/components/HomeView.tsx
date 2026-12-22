@@ -180,10 +180,19 @@ export function HomeView({
                 className="animate-card-rise hover-lift group flex w-[86%] max-w-[360px] shrink-0 cursor-pointer snap-start flex-col overflow-hidden rounded-2xl border border-amber-200/70 bg-white hover:border-amber-400 dark:border-[#2C2A22] dark:bg-[#17181D] dark:hover:border-amber-400/60 sm:w-[340px]"
               >
                 <div className="p-2.5 pb-0">
-                  <CourseThumbnail
-                    item={course}
-                    className="aspect-[16/9] w-full rounded-xl"
-                  />
+                  {course.category === 'suggestion-pdf' ? (
+                    <div className="flex items-center justify-center rounded-xl bg-amber-50/60 py-3 dark:bg-[#121318]">
+                      <CourseThumbnail
+                        item={course}
+                        className="aspect-[3/4] w-[148px] rounded-lg shadow-md ring-1 ring-amber-200/70 dark:ring-amber-500/20"
+                      />
+                    </div>
+                  ) : (
+                    <CourseThumbnail
+                      item={course}
+                      className="aspect-[16/9] w-full rounded-xl"
+                    />
+                  )}
                 </div>
 
                 <div className="flex flex-1 flex-col p-4">

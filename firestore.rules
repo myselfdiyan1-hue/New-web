@@ -50,6 +50,13 @@ service cloud.firestore {
       );
     }
 
+    function isSafeHttpOrEmpty(url, maxLen) {
+      return url is string && url.size() <= maxLen && (
+        url.size() == 0 ||
+        url.matches('^https?://.*')
+      );
+    }
+
     function isValidHomeTab(data) {
       return data.keys().hasAll(['label', 'drawerLabel', 'icon', 'order', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'createdAt', 'updatedAt']) &&
@@ -74,7 +81,7 @@ service cloud.firestore {
           'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
           'priceINR', 'isNew', 'featured', 'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',
-          'actionLabel', 'whatsappUrl', 'modules', 'createdAt', 'updatedAt'
+          'actionLabel', 'whatsappUrl', 'pdfUrl', 'modules', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
         data.shortDesc is string && data.shortDesc.size() <= 280 &&
@@ -93,7 +100,8 @@ service cloud.firestore {
         (!('thumbnailEyebrow' in data) || (data.thumbnailEyebrow is string && data.thumbnailEyebrow.size() <= 80)) &&
         (!('thumbnailBadge' in data) || (data.thumbnailBadge is string && data.thumbnailBadge.size() <= 80)) &&
         (!('actionLabel' in data) || (data.actionLabel is string && data.actionLabel.size() <= 40)) &&
-        (!('whatsappUrl' in data) || (data.whatsappUrl is string && data.whatsappUrl.size() <= 500)) &&
+        (!('whatsappUrl' in data) || isSafeHttpOrEmpty(data.whatsappUrl, 500)) &&
+        (!('pdfUrl' in data) || isSafeHttpOrEmpty(data.pdfUrl, 500)) &&
         (!('modules' in data) || (data.modules is list && data.modules.size() <= 40)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -131,9 +139,83 @@ service cloud.firestore {
         (!('aboutImageUrl' in data) || isSafeImageUrl(data.aboutImageUrl, 220000)) &&
         data.aboutText is string && data.aboutText.size() >= 1 && data.aboutText.size() <= 600 &&
         data.helplinePrimary is string && data.helplinePrimary.size() >= 6 && data.helplinePrimary.size() <= 20 &&
-        (!('whatsappGroupUrl' in data) || (data.whatsappGroupUrl is string && data.whatsappGroupUrl.size() <= 500)) &&
+        (!('whatsappGroupUrl' in data) || isSafeHttpOrEmpty(data.whatsappGroupUrl, 500)) &&
         (!('helplineSecondary' in data) || (data.helplineSecondary is string && data.helplineSecondary.size() <= 20)) &&
         (!('helplineTertiary' in data) || (data.helplineTertiary is string && data.helplineTertiary.size() <= 20)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll(['upiId', 'payeeName', 'qrTheme', 'qrStyle', 'autoVerifyEnabled', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'upiId', 'payeeName', 'supportMobile', 'qrTheme', 'qrStyle',
+          'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'updatedAt'
+        ]) &&
+        data.upiId is string && data.upiId.size() <= 120 &&
+        data.payeeName is string && data.payeeName.size() <= 80 &&
+        (!('supportMobile' in data) || (data.supportMobile is string && data.supportMobile.size() <= 20)) &&
+        data.qrTheme is string && data.qrTheme in ['amber', 'obsidian', 'emerald', 'indigo', 'crimson', 'sunset'] &&
+        data.qrStyle is string && data.qrStyle in ['squares', 'rounded', 'dots'] &&
+        (!('qrLogoUrl' in data) || isSafeImageUrl(data.qrLogoUrl, 140000)) &&
+        data.autoVerifyEnabled is bool &&
+        (!('verifyEndpointUrl' in data) || isSafeHttpOrEmpty(data.verifyEndpointUrl, 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminPaymentSecrets(data) {
+      return data.keys().hasAll(['gmailUser', 'gmailAppPassword', 'updatedAt']) &&
+        data.keys().hasOnly(['gmailUser', 'gmailAppPassword', 'updatedAt']) &&
+        data.gmailUser is string && data.gmailUser.size() <= 120 &&
+        data.gmailAppPassword is string && data.gmailAppPassword.size() <= 64 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'courseId', 'courseTitle', 'amountINR',
+          'currency', 'utr', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderRef', 'userId', 'userName', 'userEmail', 'courseId', 'courseTitle',
+          'amountINR', 'currency', 'couponCode', 'utr', 'payerNote',
+          'screenshotUrl', 'status', 'verifyMessage', 'createdAtLabel',
+          'updatedAtLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        (!('orderRef' in data) || (data.orderRef is string && data.orderRef.size() <= 24)) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 80)) &&
+        (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
+        data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 128 &&
+        data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 140 &&
+        data.amountINR is number && data.amountINR >= 0 && data.amountINR <= 100000 &&
+        data.currency is string && data.currency in ['INR', 'BDT', 'USD'] &&
+        (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 30)) &&
+        data.utr is string && data.utr.size() >= 6 && data.utr.size() <= 32 &&
+        (!('payerNote' in data) || (data.payerNote is string && data.payerNote.size() <= 200)) &&
+        (!('screenshotUrl' in data) || isSafeImageUrl(data.screenshotUrl, 220000)) &&
+        data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
+        (!('verifyMessage' in data) || (data.verifyMessage is string && data.verifyMessage.size() <= 240)) &&
+        (!('createdAtLabel' in data) || (data.createdAtLabel is string && data.createdAtLabel.size() <= 50)) &&
+        (!('updatedAtLabel' in data) || (data.updatedAtLabel is string && data.updatedAtLabel.size() <= 50)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'enrolledCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'photoUrl', 'role',
+          'enrolledCount', 'joinedAtLabel', 'lastLoginLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == uid &&
+        data.name is string && data.name.size() <= 80 &&
+        data.email is string && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || isSafeHttpOrEmpty(data.photoUrl, 500)) &&
+        data.role is string && data.role in ['student', 'admin'] &&
+        data.enrolledCount is number && data.enrolledCount >= 0 && data.enrolledCount <= 1000 &&
+        (!('joinedAtLabel' in data) || (data.joinedAtLabel is string && data.joinedAtLabel.size() <= 40)) &&
+        (!('lastLoginLabel' in data) || (data.lastLoginLabel is string && data.lastLoginLabel.size() <= 40)) &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -175,7 +257,7 @@ service cloud.firestore {
           'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
           'priceINR', 'isNew', 'featured', 'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',
-          'actionLabel', 'whatsappUrl', 'modules', 'updatedAt'
+          'actionLabel', 'whatsappUrl', 'pdfUrl', 'modules', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(courseId);
     }
@@ -210,18 +292,75 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(couponId);
     }
 
-    // Site settings (/settings/site)
+    // Public settings (/settings/site and /settings/payment)
     match /settings/{docId} {
-      allow get: if docId == 'site';
-      allow create, update: if isAdmin() && docId == 'site' && isValidSiteSettings(incoming()) &&
+      allow get: if docId == 'site' || docId == 'payment';
+      allow create, update: if isAdmin() &&
+        (
+          (docId == 'site' && isValidSiteSettings(incoming())) ||
+          (docId == 'payment' && isValidPaymentSettings(incoming()))
+        ) &&
         incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // Admin-only payment secrets (strictly inaccessible to public/students)
+    match /adminSecrets/{docId} {
+      allow get: if isAdmin() && docId == 'payment';
+      allow create, update: if isAdmin() && docId == 'payment' &&
+        isValidAdminPaymentSecrets(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && docId == 'payment';
+      allow list: if false;
+    }
+
+    // Payment orders (students create own pending orders; admin manages all)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifyMessage', 'updatedAtLabel', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
     }
 
     // Admin registry (no client writes)
     match /admins/{uid} {
       allow get: if isOwner(uid) || isAdmin();
       allow list, write: if false;
+    }
+
+    // User profiles (owner reads/updates safe fields; admin lists all)
+    match /users/{uid} {
+      allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid);
+      allow list: if isAdmin();
+      allow create: if isOwner(uid) && isValidId(uid) &&
+        isValidUserProfile(incoming(), uid) &&
+        (incoming().role == 'student' || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isValidUserProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'email', 'photoUrl', 'enrolledCount', 'lastLoginLabel', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(uid);
     }
 
     // Private per-user enrollments
