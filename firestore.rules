@@ -32,9 +32,37 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'myselfdiyan1@gmail.com' && request.auth.token.email_verified == true) ||
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email.lower() == 'myselfdiyan1@gmail.com' &&
+          request.auth.token.email_verified == true
+        ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function isSafeImageUrl(url, maxLen) {
+      return url is string && url.size() <= maxLen && (
+        url.size() == 0 ||
+        url.matches('^https?://.*') ||
+        url.matches('^/src/assets/.*') ||
+        url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidHomeTab(data) {
+      return data.keys().hasAll(['label', 'drawerLabel', 'icon', 'order', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'createdAt', 'updatedAt']) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+        data.drawerLabel is string && data.drawerLabel.size() >= 1 && data.drawerLabel.size() <= 60 &&
+        data.icon is string && data.icon in [
+          'book', 'message', 'file', 'graduation', 'mic', 'brain', 'video', 'clipboard', 'headphones'
+        ] &&
+        (!('imageUrl' in data) || isSafeImageUrl(data.imageUrl, 140000)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        data.order is number && data.order >= -100 && data.order <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidCourse(data) {
@@ -50,10 +78,8 @@ service cloud.firestore {
         ]) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
         data.shortDesc is string && data.shortDesc.size() <= 280 &&
-        data.category is string && data.category in [
-          'paid-courses', 'whatsapp-group', 'suggestion-pdf',
-          'grammar-course', 'spoken-english', 'study-habit', 'free-classes'
-        ] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.category.matches('^[a-z0-9_\\-]+$') &&
         data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 60 &&
         data.priceINR is number && data.priceINR >= 0 && data.priceINR <= 100000 &&
         data.thumbnailType is string && data.thumbnailType.size() >= 1 && data.thumbnailType.size() <= 40 &&
@@ -63,7 +89,7 @@ service cloud.firestore {
         (!('teacher' in data) || (data.teacher is string && data.teacher.size() <= 80)) &&
         (!('validity' in data) || (data.validity is string && data.validity.size() <= 80)) &&
         (!('mode' in data) || (data.mode is string && data.mode.size() <= 80)) &&
-        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500)) &&
+        (!('thumbnailUrl' in data) || isSafeImageUrl(data.thumbnailUrl, 220000)) &&
         (!('thumbnailEyebrow' in data) || (data.thumbnailEyebrow is string && data.thumbnailEyebrow.size() <= 80)) &&
         (!('thumbnailBadge' in data) || (data.thumbnailBadge is string && data.thumbnailBadge.size() <= 80)) &&
         (!('actionLabel' in data) || (data.actionLabel is string && data.actionLabel.size() <= 40)) &&
@@ -99,9 +125,10 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['aboutText', 'helplinePrimary', 'updatedAt']) &&
-        data.keys().hasOnly(['siteName', 'logoUrl', 'aboutText', 'whatsappGroupUrl', 'helplinePrimary', 'helplineSecondary', 'helplineTertiary', 'updatedAt']) &&
+        data.keys().hasOnly(['siteName', 'logoUrl', 'aboutImageUrl', 'aboutText', 'whatsappGroupUrl', 'helplinePrimary', 'helplineSecondary', 'helplineTertiary', 'updatedAt']) &&
         (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60)) &&
-        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500)) &&
+        (!('logoUrl' in data) || isSafeImageUrl(data.logoUrl, 140000)) &&
+        (!('aboutImageUrl' in data) || isSafeImageUrl(data.aboutImageUrl, 220000)) &&
         data.aboutText is string && data.aboutText.size() >= 1 && data.aboutText.size() <= 600 &&
         data.helplinePrimary is string && data.helplinePrimary.size() >= 6 && data.helplinePrimary.size() <= 20 &&
         (!('whatsappGroupUrl' in data) || (data.whatsappGroupUrl is string && data.whatsappGroupUrl.size() <= 500)) &&
@@ -118,10 +145,26 @@ service cloud.firestore {
         data.enrolledAt is timestamp;
     }
 
+    // Homepage Browse tabs (public read, admin-only write)
+    match /tabs/{tabId} {
+      allow get: if isValidId(tabId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(tabId) && isValidHomeTab(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(tabId) && isValidHomeTab(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(tabId);
+    }
+
     // Courses catalog (public read, admin-only write)
     match /courses/{courseId} {
       allow get: if isValidId(courseId);
-      allow list: if resource.data.title is string;
+      allow list: if true;
       allow create: if isAdmin() && isValidId(courseId) && isValidCourse(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -140,7 +183,7 @@ service cloud.firestore {
     // Student testimonials (public read; verified user or admin create; owner or admin delete)
     match /testimonials/{testimonialId} {
       allow get: if isValidId(testimonialId);
-      allow list: if resource.data.comment is string;
+      allow list: if true;
       allow create: if isVerifiedUser() && isValidId(testimonialId) && isValidTestimonial(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time;

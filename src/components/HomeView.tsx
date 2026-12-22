@@ -23,10 +23,12 @@ import { CourseThumbnail } from './CourseThumbnail';
 import { formatPrice } from '../utils/format';
 
 interface HomeViewProps {
+  categories: BrowseCategory[];
   featuredCourses: CourseItem[];
   testimonials: Testimonial[];
   enrolledIds: string[];
   aboutText: string;
+  aboutImageUrl?: string;
   onNavigate: (category: CategoryId) => void;
   onSelectCourse: (course: CourseItem) => void;
   onOpenReviewModal: () => void;
@@ -45,14 +47,17 @@ const CATEGORY_ICONS: Record<BrowseCategory['icon'], typeof BookOpen> = {
 };
 
 export function HomeView({
+  categories,
   featuredCourses,
   testimonials,
   enrolledIds,
   aboutText,
+  aboutImageUrl,
   onNavigate,
   onSelectCourse,
   onOpenReviewModal,
 }: HomeViewProps) {
+  const activeCategories = categories.length > 0 ? categories : BROWSE_CATEGORIES;
   const carouselRef = useRef<HTMLDivElement>(null);
 
   const scrollCarousel = (direction: 'left' | 'right') => {
@@ -85,13 +90,17 @@ export function HomeView({
             <div className="mt-1 h-1 w-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500" />
           </div>
           <span className="text-xs font-medium text-amber-700/80 dark:text-amber-300/80">
-            {BROWSE_CATEGORIES.length} sections
+            {activeCategories.length} sections
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
-          {BROWSE_CATEGORIES.map((category, idx) => {
-            const Icon = CATEGORY_ICONS[category.icon];
+          {activeCategories.map((category, idx) => {
+            const Icon = CATEGORY_ICONS[category.icon] || BookOpen;
+            const tabImg =
+              category.imageUrl && category.imageUrl.startsWith('/src/assets/')
+                ? `${import.meta.env.BASE_URL}${category.imageUrl.slice(1)}`
+                : category.imageUrl;
             return (
               <button
                 key={category.id}
@@ -100,9 +109,20 @@ export function HomeView({
                 onClick={() => onNavigate(category.id)}
                 className="animate-card-rise hover-lift group flex min-h-[68px] cursor-pointer items-center gap-3 rounded-2xl border border-amber-200/70 bg-white px-3.5 py-3 text-left active:scale-[0.985] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 hover:border-amber-400 dark:border-[#2C2A22] dark:bg-[#17181D] dark:hover:border-amber-400/60 sm:min-h-[74px] sm:px-4"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-700 transition-all duration-200 group-hover:scale-105 group-hover:-rotate-3 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-amber-500/15 dark:text-amber-400 dark:group-hover:text-[#111827]">
-                  <Icon className="h-5 w-5" />
-                </span>
+                {tabImg ? (
+                  <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-amber-200/70 bg-amber-50 transition-transform duration-200 group-hover:scale-105 dark:border-[#2C2A22] dark:bg-[#1B1D24]">
+                    <img
+                      src={tabImg}
+                      alt={category.label}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </span>
+                ) : (
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-700 transition-all duration-200 group-hover:scale-105 group-hover:-rotate-3 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-amber-500/15 dark:text-amber-400 dark:group-hover:text-[#111827]">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-[#111827] transition-colors group-hover:text-amber-900 dark:text-gray-100 dark:group-hover:text-amber-200 sm:text-[15px]">
                     {category.label}
@@ -300,9 +320,25 @@ export function HomeView({
           About Us
         </h2>
         <div className="relative mt-1.5 h-1 w-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500" />
-        <p className="relative mt-3.5 max-w-2xl text-[15px] leading-relaxed text-gray-700 dark:text-gray-300 sm:text-base">
-          {aboutText}
-        </p>
+        <div className="relative mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
+          {aboutImageUrl && (
+            <div className="aspect-[16/9] w-full shrink-0 overflow-hidden rounded-2xl border border-amber-200/70 bg-white dark:border-[#2C2A22] sm:w-64">
+              <img
+                src={
+                  aboutImageUrl.startsWith('/src/assets/')
+                    ? `${import.meta.env.BASE_URL}${aboutImageUrl.slice(1)}`
+                    : aboutImageUrl
+                }
+                alt="About"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+          <p className="max-w-2xl text-[15px] leading-relaxed text-gray-700 dark:text-gray-300 sm:text-base">
+            {aboutText}
+          </p>
+        </div>
       </section>
     </div>
   );

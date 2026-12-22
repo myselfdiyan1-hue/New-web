@@ -25,11 +25,14 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  BROWSE_CATEGORIES,
   COUPON_RULES,
   COURSE_CATALOG,
   INITIAL_TESTIMONIALS,
 } from '../data/catalog';
 import type {
+  BrowseCategory,
+  CategoryIconName,
   CouponRule,
   CourseItem,
   SiteSettings,
@@ -37,6 +40,18 @@ import type {
 } from '../types';
 
 export const ADMIN_EMAIL = 'myselfdiyan1@gmail.com';
+
+const VALID_ICONS: CategoryIconName[] = [
+  'book',
+  'message',
+  'file',
+  'graduation',
+  'mic',
+  'brain',
+  'video',
+  'clipboard',
+  'headphones',
+];
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -96,6 +111,20 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatReadableError(err: unknown, fallback = 'Something went wrong.'): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; path?: string; operationType?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      const target = parsed.path ? ` (${parsed.operationType || 'op'} ${parsed.path})` : '';
+      return `${parsed.error}${target}`;
+    }
+  } catch {
+    // not JSON
+  }
+  return raw || fallback;
+}
+
 export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -131,6 +160,7 @@ export async function signOutFirebase(): Promise<void> {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: 'Friendly Learning',
   logoUrl: '',
+  aboutImageUrl: '',
   aboutText:
     "India's premier student-focused learning space established with the sole aim to initiate, enable, and empower learners from Class 8 to 12 to master English grammar, writing skills, and exam confidence with clarity and consistency.",
   whatsappGroupUrl:
@@ -140,13 +170,58 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   helplineTertiary: '8918351626',
 };
 
+function sanitizeSlug(input: string, fallbackPrefix: string): string {
+  const cleaned = input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return cleaned || `${fallbackPrefix}-${Date.now()}`;
+}
+
+function sanitizeImageUrl(url: string | undefined, maxLen: number): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length > maxLen) {
+    throw new Error('Image is too large to save. Please upload a smaller image.');
+  }
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/src/assets/') ||
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  throw new Error('Invalid image URL. Please upload a photo or paste a valid https:// link.');
+}
+
+function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
+  const label = (tab.label || '').trim().slice(0, 60);
+  const drawerLabel = (tab.drawerLabel || label).trim().slice(0, 60);
+  if (!label) {
+    throw new Error('Tab name is required.');
+  }
+  const icon: CategoryIconName = VALID_ICONS.includes(tab.icon) ? tab.icon : 'book';
+  return {
+    label,
+    drawerLabel,
+    icon,
+    imageUrl: sanitizeImageUrl(tab.imageUrl, 140000),
+    description: (tab.description || '').trim().slice(0, 240),
+    order: Math.max(-100, Math.min(1000, Number(tab.order ?? fallbackOrder) || 0)),
+  };
+}
+
 function sanitizeCoursePayload(course: CourseItem) {
-  const payload: Record<string, unknown> = {
-    title: course.title.trim().slice(0, 140),
-    shortDesc: course.shortDesc.trim().slice(0, 280),
+  const categorySlug = sanitizeSlug(course.category || 'paid-courses', 'tab');
+  return {
+    title: (course.title || '').trim().slice(0, 140) || 'Untitled Course',
+    shortDesc: (course.shortDesc || '').trim().slice(0, 280),
     fullDescription: (course.fullDescription || []).slice(0, 25).map((line) => String(line)),
-    category: course.category,
-    categoryLabel: course.categoryLabel.trim().slice(0, 60),
+    category: categorySlug,
+    categoryLabel: (course.categoryLabel || 'Course').trim().slice(0, 60) || 'Course',
     priceINR: Math.max(0, Math.min(100000, Number(course.priceINR) || 0)),
     isNew: Boolean(course.isNew),
     featured: Boolean(course.featured),
@@ -154,20 +229,122 @@ function sanitizeCoursePayload(course: CourseItem) {
     validity: (course.validity || '').trim().slice(0, 80),
     mode: (course.mode || '').trim().slice(0, 80),
     thumbnailType: course.thumbnailType || 'class10-full',
-    thumbnailUrl: (course.thumbnailUrl || '').trim().slice(0, 500),
+    thumbnailUrl: sanitizeImageUrl(course.thumbnailUrl, 220000),
     thumbnailEyebrow: (course.thumbnailEyebrow || '').trim().slice(0, 80),
     thumbnailBadge: (course.thumbnailBadge || '').trim().slice(0, 80),
     actionLabel: (course.actionLabel || '').trim().slice(0, 40),
     whatsappUrl: (course.whatsappUrl || '').trim().slice(0, 500),
     modules: (course.modules || []).slice(0, 40),
   };
-  return payload;
 }
+
+/* ================= HOME TABS (BROWSE CATEGORIES) ================= */
+
+export async function fetchTabs(): Promise<BrowseCategory[] | null> {
+  const path = 'tabs';
+  try {
+    const q = query(collection(db, path), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          label: String(data.label || d.id),
+          drawerLabel: String(data.drawerLabel || data.label || d.id),
+          icon: (VALID_ICONS.includes(data.icon) ? data.icon : 'book') as CategoryIconName,
+          imageUrl: data.imageUrl ? String(data.imageUrl) : '',
+          description: String(data.description || ''),
+          order: typeof data.order === 'number' ? data.order : 0,
+        };
+      })
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveTabAdmin(tab: BrowseCategory, isCreate: boolean): Promise<string> {
+  const safeId = sanitizeSlug(tab.id || tab.label, 'tab');
+  const path = `tabs/${safeId}`;
+  try {
+    const payload = sanitizeTabPayload(tab);
+    const ref = doc(db, 'tabs', safeId);
+    if (isCreate) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existing = await getDoc(ref);
+      if (!existing.exists()) {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    return safeId;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      path
+    );
+  }
+}
+
+export async function deleteTabAdmin(tabId: string): Promise<void> {
+  const path = `tabs/${tabId}`;
+  try {
+    await deleteDoc(doc(db, 'tabs', tabId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedDefaultTabsAdmin(): Promise<number> {
+  const path = 'tabs';
+  try {
+    const existingSnap = await getDocs(query(collection(db, path), limit(50)));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const batch = writeBatch(db);
+    let count = 0;
+
+    BROWSE_CATEGORIES.forEach((cat, idx) => {
+      if (existingIds.has(cat.id)) return;
+      const ref = doc(db, 'tabs', cat.id);
+      batch.set(ref, {
+        ...sanitizeTabPayload({ ...cat, order: idx }, idx),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      count += 1;
+    });
+
+    if (count > 0) {
+      await batch.commit();
+    }
+    return count;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/* ================= COURSES & PDFs ================= */
 
 export async function fetchCourses(): Promise<CourseItem[] | null> {
   const path = 'courses';
   try {
-    const q = query(collection(db, path), where('title', '>=', ''), limit(50));
+    const q = query(collection(db, path), limit(50));
     const snap = await getDocs(q);
     if (snap.empty) return null;
     return snap.docs.map((d) => {
@@ -177,7 +354,7 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
         title: String(data.title || ''),
         shortDesc: String(data.shortDesc || ''),
         fullDescription: Array.isArray(data.fullDescription) ? data.fullDescription : [],
-        category: data.category,
+        category: String(data.category || 'paid-courses'),
         categoryLabel: String(data.categoryLabel || ''),
         priceINR: Number(data.priceINR || 0),
         isNew: Boolean(data.isNew),
@@ -199,10 +376,57 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
   }
 }
 
+export async function saveCourseAdmin(course: CourseItem, isCreate: boolean): Promise<void> {
+  const safeId = course.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
+  const path = `courses/${safeId}`;
+  try {
+    const payload = sanitizeCoursePayload(course);
+    const ref = doc(db, 'courses', safeId);
+    if (isCreate) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existing = await getDoc(ref);
+      if (!existing.exists()) {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      path
+    );
+  }
+}
+
+export async function deleteCourseAdmin(courseId: string): Promise<void> {
+  const path = `courses/${courseId}`;
+  try {
+    await deleteDoc(doc(db, 'courses', courseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ================= TESTIMONIALS ================= */
+
 export async function fetchTestimonials(): Promise<Testimonial[] | null> {
   const path = 'testimonials';
   try {
-    const q = query(collection(db, path), where('comment', '>=', ''), limit(30));
+    const q = query(collection(db, path), limit(30));
     const snap = await getDocs(q);
     if (snap.empty) return null;
     return snap.docs.map((d) => {
@@ -222,33 +446,38 @@ export async function fetchTestimonials(): Promise<Testimonial[] | null> {
   }
 }
 
-export async function fetchSiteSettings(): Promise<SiteSettings | null> {
-  const path = 'settings/site';
+export async function addTestimonialCloud(
+  review: Omit<Testimonial, 'id' | 'authorId'>,
+  uid: string
+): Promise<string> {
+  const safeId = `rev-${Date.now()}`;
+  const path = `testimonials/${safeId}`;
   try {
-    const snap = await getDoc(doc(db, 'settings', 'site'));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      siteName: String(data.siteName || DEFAULT_SITE_SETTINGS.siteName),
-      logoUrl: String(data.logoUrl || ''),
-      aboutText: String(data.aboutText || DEFAULT_SITE_SETTINGS.aboutText),
-      whatsappGroupUrl: String(
-        data.whatsappGroupUrl || DEFAULT_SITE_SETTINGS.whatsappGroupUrl
-      ),
-      helplinePrimary: String(
-        data.helplinePrimary || DEFAULT_SITE_SETTINGS.helplinePrimary
-      ),
-      helplineSecondary: String(
-        data.helplineSecondary || DEFAULT_SITE_SETTINGS.helplineSecondary
-      ),
-      helplineTertiary: String(
-        data.helplineTertiary || DEFAULT_SITE_SETTINGS.helplineTertiary
-      ),
-    };
+    await setDoc(doc(db, 'testimonials', safeId), {
+      name: review.name.trim().slice(0, 60),
+      role: review.role.trim().slice(0, 60),
+      rating: Math.max(1, Math.min(5, Math.round(review.rating))),
+      comment: review.comment.trim().slice(0, 400),
+      createdAtLabel: review.createdAt || 'Just now',
+      authorId: uid,
+      createdAt: serverTimestamp(),
+    });
+    return safeId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
+
+export async function deleteTestimonialAdmin(id: string): Promise<void> {
+  const path = `testimonials/${id}`;
+  try {
+    await deleteDoc(doc(db, 'testimonials', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ================= COUPONS ================= */
 
 export async function lookupCouponByCode(code: string): Promise<CouponRule | null> {
   const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -287,42 +516,6 @@ export async function fetchAllCouponsAdmin(): Promise<CouponRule[]> {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function saveCourseAdmin(course: CourseItem, isCreate: boolean): Promise<void> {
-  const safeId = course.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
-  const path = `courses/${safeId}`;
-  try {
-    const payload = sanitizeCoursePayload(course);
-    const ref = doc(db, 'courses', safeId);
-    if (isCreate) {
-      await setDoc(ref, {
-        ...payload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      isCreate ? OperationType.CREATE : OperationType.UPDATE,
-      path
-    );
-  }
-}
-
-export async function deleteCourseAdmin(courseId: string): Promise<void> {
-  const path = `courses/${courseId}`;
-  try {
-    await deleteDoc(doc(db, 'courses', courseId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -371,48 +564,57 @@ export async function deleteCouponAdmin(code: string): Promise<void> {
   }
 }
 
-export async function addTestimonialCloud(
-  review: Omit<Testimonial, 'id' | 'authorId'>,
-  uid: string
-): Promise<string> {
-  const safeId = `rev-${Date.now()}`;
-  const path = `testimonials/${safeId}`;
-  try {
-    await setDoc(doc(db, 'testimonials', safeId), {
-      name: review.name.trim().slice(0, 60),
-      role: review.role.trim().slice(0, 60),
-      rating: Math.max(1, Math.min(5, Math.round(review.rating))),
-      comment: review.comment.trim().slice(0, 400),
-      createdAtLabel: review.createdAt || 'Just now',
-      authorId: uid,
-      createdAt: serverTimestamp(),
-    });
-    return safeId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
+/* ================= SITE SETTINGS ================= */
 
-export async function deleteTestimonialAdmin(id: string): Promise<void> {
-  const path = `testimonials/${id}`;
+export async function fetchSiteSettings(): Promise<SiteSettings | null> {
+  const path = 'settings/site';
   try {
-    await deleteDoc(doc(db, 'testimonials', id));
+    const snap = await getDoc(doc(db, 'settings', 'site'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      siteName: String(data.siteName || DEFAULT_SITE_SETTINGS.siteName),
+      logoUrl: String(data.logoUrl || ''),
+      aboutImageUrl: String(data.aboutImageUrl || ''),
+      aboutText: String(data.aboutText || DEFAULT_SITE_SETTINGS.aboutText),
+      whatsappGroupUrl: String(
+        data.whatsappGroupUrl || DEFAULT_SITE_SETTINGS.whatsappGroupUrl
+      ),
+      helplinePrimary: String(
+        data.helplinePrimary || DEFAULT_SITE_SETTINGS.helplinePrimary
+      ),
+      helplineSecondary: String(
+        data.helplineSecondary || DEFAULT_SITE_SETTINGS.helplineSecondary
+      ),
+      helplineTertiary: String(
+        data.helplineTertiary || DEFAULT_SITE_SETTINGS.helplineTertiary
+      ),
+    };
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
 export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<void> {
   const path = 'settings/site';
   try {
+    const cleanPrimary = settings.helplinePrimary.trim().slice(0, 20);
+    if (cleanPrimary.length < 6) {
+      throw new Error('Helpline 1 must be at least 6 digits.');
+    }
+    const cleanAbout = settings.aboutText.trim().slice(0, 600);
+    if (!cleanAbout) {
+      throw new Error('About Us description cannot be empty.');
+    }
     await setDoc(doc(db, 'settings', 'site'), {
       siteName: (settings.siteName || DEFAULT_SITE_SETTINGS.siteName).trim().slice(0, 60),
-      logoUrl: (settings.logoUrl || '').trim().slice(0, 500),
-      aboutText: settings.aboutText.trim().slice(0, 600),
-      whatsappGroupUrl: settings.whatsappGroupUrl.trim().slice(0, 500),
-      helplinePrimary: settings.helplinePrimary.trim().slice(0, 20),
-      helplineSecondary: settings.helplineSecondary.trim().slice(0, 20),
-      helplineTertiary: settings.helplineTertiary.trim().slice(0, 20),
+      logoUrl: sanitizeImageUrl(settings.logoUrl, 140000),
+      aboutImageUrl: sanitizeImageUrl(settings.aboutImageUrl, 220000),
+      aboutText: cleanAbout,
+      whatsappGroupUrl: (settings.whatsappGroupUrl || '').trim().slice(0, 500),
+      helplinePrimary: cleanPrimary,
+      helplineSecondary: (settings.helplineSecondary || '').trim().slice(0, 20),
+      helplineTertiary: (settings.helplineTertiary || '').trim().slice(0, 20),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -420,76 +622,92 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
   }
 }
 
+/* ================= ONE-CLICK SEED ================= */
+
 export async function seedStarterCatalogAdmin(uid: string): Promise<number> {
-  const existingCoursesSnap = await getDocs(
-    query(collection(db, 'courses'), where('title', '>=', ''), limit(50))
-  );
-  const existingCourseIds = new Set(existingCoursesSnap.docs.map((d) => d.id));
+  try {
+    const [existingCoursesSnap, existingTabsSnap, existingCouponsSnap, existingReviewsSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, 'courses'), limit(50))),
+        getDocs(query(collection(db, 'tabs'), limit(50))),
+        getDocs(query(collection(db, 'coupons'), limit(50))),
+        getDocs(query(collection(db, 'testimonials'), limit(30))),
+      ]);
 
-  const batch = writeBatch(db);
-  let count = 0;
+    const existingCourseIds = new Set(existingCoursesSnap.docs.map((d) => d.id));
+    const existingTabIds = new Set(existingTabsSnap.docs.map((d) => d.id));
+    const existingCouponIds = new Set(existingCouponsSnap.docs.map((d) => d.id));
 
-  COURSE_CATALOG.forEach((course) => {
-    if (existingCourseIds.has(course.id)) return;
-    const ref = doc(db, 'courses', course.id);
-    batch.set(ref, {
-      ...sanitizeCoursePayload(course),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    count += 1;
-  });
+    const batch = writeBatch(db);
+    let count = 0;
 
-  const existingCouponsSnap = await getDocs(query(collection(db, 'coupons'), limit(50)));
-  const existingCouponIds = new Set(existingCouponsSnap.docs.map((d) => d.id));
-
-  COUPON_RULES.forEach((coupon) => {
-    if (existingCouponIds.has(coupon.code)) return;
-    const ref = doc(db, 'coupons', coupon.code);
-    batch.set(ref, {
-      code: coupon.code,
-      type: coupon.type,
-      value: coupon.value,
-      label: coupon.label,
-      active: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    count += 1;
-  });
-
-  const existingReviewsSnap = await getDocs(
-    query(collection(db, 'testimonials'), where('comment', '>=', ''), limit(30))
-  );
-  if (existingReviewsSnap.empty) {
-    INITIAL_TESTIMONIALS.forEach((t) => {
-      const ref = doc(db, 'testimonials', t.id);
+    BROWSE_CATEGORIES.forEach((cat, idx) => {
+      if (existingTabIds.has(cat.id)) return;
+      const ref = doc(db, 'tabs', cat.id);
       batch.set(ref, {
-        name: t.name,
-        role: t.role,
-        rating: t.rating,
-        comment: t.comment,
-        createdAtLabel: t.createdAt,
-        authorId: uid,
+        ...sanitizeTabPayload({ ...cat, order: idx }, idx),
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
       count += 1;
     });
-  }
 
-  batch.set(doc(db, 'settings', 'site'), {
-    ...DEFAULT_SITE_SETTINGS,
-    updatedAt: serverTimestamp(),
-  });
-  count += 1;
+    COURSE_CATALOG.forEach((course) => {
+      if (existingCourseIds.has(course.id)) return;
+      const ref = doc(db, 'courses', course.id);
+      batch.set(ref, {
+        ...sanitizeCoursePayload(course),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      count += 1;
+    });
 
-  try {
+    COUPON_RULES.forEach((coupon) => {
+      if (existingCouponIds.has(coupon.code)) return;
+      const ref = doc(db, 'coupons', coupon.code);
+      batch.set(ref, {
+        code: coupon.code,
+        type: coupon.type,
+        value: coupon.value,
+        label: coupon.label,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      count += 1;
+    });
+
+    if (existingReviewsSnap.empty) {
+      INITIAL_TESTIMONIALS.forEach((t) => {
+        const ref = doc(db, 'testimonials', t.id);
+        batch.set(ref, {
+          name: t.name,
+          role: t.role,
+          rating: t.rating,
+          comment: t.comment,
+          createdAtLabel: t.createdAt,
+          authorId: uid,
+          createdAt: serverTimestamp(),
+        });
+        count += 1;
+      });
+    }
+
+    batch.set(doc(db, 'settings', 'site'), {
+      ...DEFAULT_SITE_SETTINGS,
+      updatedAt: serverTimestamp(),
+    });
+    count += 1;
+
     await batch.commit();
     return count;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'batch-seed');
   }
 }
+
+/* ================= ENROLLMENTS ================= */
 
 export async function saveUserEnrollment(uid: string, courseId: string): Promise<void> {
   const path = `users/${uid}/enrollments/${courseId}`;

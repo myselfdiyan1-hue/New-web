@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { LogOut, Moon, Search, Sun, X } from 'lucide-react';
 import { BROWSE_CATEGORIES } from '../data/catalog';
-import type { CategoryId, CourseItem, UserSession } from '../types';
+import type { BrowseCategory, CategoryId, CourseItem, UserSession } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { formatPrice } from '../utils/format';
 
@@ -9,6 +9,7 @@ interface DrawerProps {
   open: boolean;
   siteName: string;
   logoUrl: string;
+  categories: BrowseCategory[];
   courses: CourseItem[];
   activeCategory: CategoryId;
   isDark: boolean;
@@ -25,6 +26,7 @@ export function Drawer({
   open,
   siteName,
   logoUrl,
+  categories,
   courses,
   activeCategory,
   isDark,
@@ -36,6 +38,7 @@ export function Drawer({
   onOpenAuth,
   onLogout,
 }: DrawerProps) {
+  const activeCategories = categories.length > 0 ? categories : BROWSE_CATEGORIES;
   const [query, setQuery] = useState('');
 
   const searchResults = useMemo(() => {
@@ -148,20 +151,32 @@ export function Drawer({
                 Home Page
               </button>
 
-              {BROWSE_CATEGORIES.map((cat) => {
+              {activeCategories.map((cat) => {
                 const active = activeCategory === cat.id;
+                const catImg =
+                  cat.imageUrl && cat.imageUrl.startsWith('/src/assets/')
+                    ? `${import.meta.env.BASE_URL}${cat.imageUrl.slice(1)}`
+                    : cat.imageUrl;
                 return (
                   <button
                     key={cat.id}
                     type="button"
                     onClick={() => handleNav(cat.id)}
-                    className={`flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-[15px] transition-colors ${
+                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[15px] transition-colors ${
                       active
                         ? 'bg-amber-100/80 font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                         : 'font-medium text-gray-700 hover:bg-amber-50 dark:text-gray-200 dark:hover:bg-[#23211A]'
                     }`}
                   >
-                    {cat.drawerLabel}
+                    {catImg && (
+                      <img
+                        src={catImg}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-6 w-6 shrink-0 rounded-md object-cover"
+                      />
+                    )}
+                    <span className="truncate">{cat.drawerLabel || cat.label}</span>
                   </button>
                 );
               })}

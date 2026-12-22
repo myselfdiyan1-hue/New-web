@@ -14,12 +14,20 @@ import {
   LEADERBOARD_ENTRIES,
   MOCK_TESTS,
 } from '../data/catalog';
-import type { CategoryId, CourseItem, MockTestItem, SiteSettings, UserSession } from '../types';
+import type {
+  BrowseCategory,
+  CategoryId,
+  CourseItem,
+  MockTestItem,
+  SiteSettings,
+  UserSession,
+} from '../types';
 import { CourseThumbnail } from './CourseThumbnail';
 import { formatPrice } from '../utils/format';
 
 interface CategoryViewProps {
   category: Exclude<CategoryId, 'home'>;
+  categories: BrowseCategory[];
   courses: CourseItem[];
   siteSettings: SiteSettings;
   user: UserSession | null;
@@ -34,6 +42,7 @@ interface CategoryViewProps {
 
 export function CategoryViews({
   category,
+  categories,
   courses,
   siteSettings,
   user,
@@ -49,7 +58,14 @@ export function CategoryViews({
   const [channelFilter, setChannelFilter] = useState<'all' | 'helpline' | 'updates'>('all');
   const [showChannels, setShowChannels] = useState(false);
 
-  const meta = BROWSE_CATEGORIES.find((c) => c.id === category)!;
+  const list = categories.length > 0 ? categories : BROWSE_CATEGORIES;
+  const meta: BrowseCategory = list.find((c) => c.id === category) || {
+    id: category,
+    label: category.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+    drawerLabel: category,
+    icon: 'book',
+    description: 'Explore items in this section.',
+  };
 
   const renderBackBar = (title: string, rightSlot?: React.ReactNode) => (
     <div className="mb-6 flex items-center justify-between gap-3">
@@ -383,6 +399,24 @@ export function CategoryViews({
     <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6">
       {renderBackBar(meta.label)}
 
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-amber-200/70 bg-white p-10 text-center dark:border-[#2C2A22] dark:bg-[#17181D]">
+          {meta.imageUrl && (
+            <img
+              src={meta.imageUrl}
+              alt={meta.label}
+              referrerPolicy="no-referrer"
+              className="mx-auto mb-4 h-20 w-20 rounded-2xl object-cover"
+            />
+          )}
+          <h2 className="text-lg font-bold text-[#111827] dark:text-white">
+            {meta.label}
+          </h2>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            No courses or PDFs added to this section yet. Add items from the Admin Panel anytime.
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
         {items.map((course, idx) => {
           const isEnrolled = enrolledIds.includes(course.id);
@@ -453,6 +487,7 @@ export function CategoryViews({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

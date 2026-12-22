@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { COURSE_CATALOG, INITIAL_TESTIMONIALS } from './data/catalog';
+import { BROWSE_CATEGORIES, COURSE_CATALOG, INITIAL_TESTIMONIALS } from './data/catalog';
 import {
   addTestimonialCloud,
   auth,
   DEFAULT_SITE_SETTINGS,
   fetchCourses,
   fetchSiteSettings,
+  fetchTabs,
   fetchTestimonials,
   fetchUserEnrollments,
   saveUserEnrollment,
@@ -15,6 +16,7 @@ import {
   testConnection,
 } from './lib/firebase';
 import type {
+  BrowseCategory,
   CategoryId,
   CourseItem,
   CurrencyCode,
@@ -78,6 +80,7 @@ export default function App() {
   const [previousCategory, setPreviousCategory] = useState<CategoryId>('home');
 
   const [courses, setCourses] = useState<CourseItem[]>(COURSE_CATALOG);
+  const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>(BROWSE_CATEGORIES);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [testimonials, setTestimonials] = useState<Testimonial[]>(() =>
     readJsonStorage<Testimonial[]>('fl_testimonials', INITIAL_TESTIMONIALS)
@@ -128,23 +131,23 @@ export default function App() {
   }, [firebaseUser, localUser]);
 
   const refreshCloudCatalog = useCallback(async () => {
-    try {
-      const [dbCourses, dbReviews, dbSettings] = await Promise.all([
-        fetchCourses(),
-        fetchTestimonials(),
-        fetchSiteSettings(),
-      ]);
-      if (dbCourses && dbCourses.length > 0) {
-        setCourses(dbCourses);
-      }
-      if (dbReviews && dbReviews.length > 0) {
-        setTestimonials(dbReviews);
-      }
-      if (dbSettings) {
-        setSiteSettings(dbSettings);
-      }
-    } catch {
-      // Fallback cleanly to starter catalog if rules/offline block public fetch
+    const results = await Promise.allSettled([
+      fetchCourses(),
+      fetchTabs(),
+      fetchTestimonials(),
+      fetchSiteSettings(),
+    ]);
+    if (results[0].status === 'fulfilled' && results[0].value && results[0].value.length > 0) {
+      setCourses(results[0].value);
+    }
+    if (results[1].status === 'fulfilled' && results[1].value && results[1].value.length > 0) {
+      setHomeTabs(results[1].value);
+    }
+    if (results[2].status === 'fulfilled' && results[2].value && results[2].value.length > 0) {
+      setTestimonials(results[2].value);
+    }
+    if (results[3].status === 'fulfilled' && results[3].value) {
+      setSiteSettings(results[3].value);
     }
   }, []);
 
@@ -396,10 +399,12 @@ export default function App() {
           />
         ) : activeCategory === 'home' ? (
           <HomeView
+            categories={homeTabs}
             featuredCourses={featuredCourses}
             testimonials={testimonials}
             enrolledIds={enrolledIds}
             aboutText={siteSettings.aboutText}
+            aboutImageUrl={siteSettings.aboutImageUrl}
             onNavigate={handleNavigate}
             onSelectCourse={handleSelectCourse}
             onOpenReviewModal={() => setReviewOpen(true)}
@@ -407,6 +412,7 @@ export default function App() {
         ) : (
           <CategoryViews
             category={activeCategory}
+            categories={homeTabs}
             courses={courses}
             siteSettings={siteSettings}
             user={activeUser}
@@ -433,6 +439,7 @@ export default function App() {
         open={drawerOpen}
         siteName={siteSettings.siteName}
         logoUrl={siteSettings.logoUrl}
+        categories={homeTabs}
         courses={courses}
         activeCategory={selectedCourse ? selectedCourse.category : activeCategory}
         isDark={isDark}

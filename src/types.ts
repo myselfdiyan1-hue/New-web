@@ -1,4 +1,4 @@
-export type CategoryId =
+export type BuiltInCategoryId =
   | 'home'
   | 'paid-courses'
   | 'whatsapp-group'
@@ -10,23 +10,29 @@ export type CategoryId =
   | 'mock-test'
   | 'helpline';
 
+export type CategoryId = BuiltInCategoryId | (string & {});
+
 export type CurrencyCode = 'INR' | 'BDT' | 'USD';
 
+export type CategoryIconName =
+  | 'book'
+  | 'message'
+  | 'file'
+  | 'graduation'
+  | 'mic'
+  | 'brain'
+  | 'video'
+  | 'clipboard'
+  | 'headphones';
+
 export interface BrowseCategory {
-  id: Exclude<CategoryId, 'home'>;
+  id: string;
   label: string;
   drawerLabel: string;
-  icon:
-    | 'book'
-    | 'message'
-    | 'file'
-    | 'graduation'
-    | 'mic'
-    | 'brain'
-    | 'video'
-    | 'clipboard'
-    | 'headphones';
+  icon: CategoryIconName;
   description: string;
+  imageUrl?: string;
+  order?: number;
 }
 
 export interface CourseModule {
@@ -58,7 +64,7 @@ export interface CourseItem {
   title: string;
   shortDesc: string;
   fullDescription: string[];
-  category: Exclude<CategoryId, 'home' | 'helpline' | 'mock-test'>;
+  category: string;
   categoryLabel: string;
   priceINR: number;
   isNew?: boolean;
@@ -121,6 +127,7 @@ export interface CouponRule {
 export interface SiteSettings {
   siteName: string;
   logoUrl: string;
+  aboutImageUrl?: string;
   aboutText: string;
   whatsappGroupUrl: string;
   helplinePrimary: string;

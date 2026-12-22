@@ -1,39 +1,58 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  BookOpen,
+  Brain,
   Check,
+  ClipboardCheck,
   Database,
   Edit3,
   ExternalLink,
+  FileText,
+  GraduationCap,
+  Headphones,
   LogOut,
+  MessageCircle,
+  Mic,
   Plus,
   ShieldAlert,
   ShieldCheck,
   Star,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { BROWSE_CATEGORIES } from '../data/catalog';
 import {
   ADMIN_EMAIL,
   deleteCouponAdmin,
   deleteCourseAdmin,
+  deleteTabAdmin,
   deleteTestimonialAdmin,
   fetchAllCouponsAdmin,
   fetchCourses,
   fetchSiteSettings,
+  fetchTabs,
   fetchTestimonials,
+  formatReadableError,
   isAdminEmailMatch,
   isAdminUser,
   saveCouponAdmin,
   saveCourseAdmin,
   saveSiteSettingsAdmin,
+  saveTabAdmin,
+  seedDefaultTabsAdmin,
   seedStarterCatalogAdmin,
   sendAdminVerificationEmail,
   signInWithGoogle,
   signOutFirebase,
 } from '../lib/firebase';
 import type {
+  BrowseCategory,
+  CategoryIconName,
   CouponRule,
   CourseItem,
   SiteSettings,
@@ -41,6 +60,7 @@ import type {
   ThumbnailVariant,
 } from '../types';
 import { BrandLogo } from './BrandLogo';
+import { ImageUploadField } from './ImageUploadField';
 import { formatPrice } from '../utils/format';
 
 interface AdminViewProps {
@@ -52,14 +72,16 @@ interface AdminViewProps {
   onNotify: (message: string) => void;
 }
 
-const CATEGORY_OPTIONS: Array<{ value: CourseItem['category']; label: string }> = [
-  { value: 'paid-courses', label: 'Paid Courses' },
-  { value: 'grammar-course', label: 'Grammar Course' },
-  { value: 'suggestion-pdf', label: 'Suggestion PDF' },
-  { value: 'spoken-english', label: 'Spoken English' },
-  { value: 'study-habit', label: 'Study Habit' },
-  { value: 'whatsapp-group', label: 'WhatsApp Group' },
-  { value: 'free-classes', label: 'Free Classes' },
+const ICON_OPTIONS: Array<{ value: CategoryIconName; label: string; Icon: typeof BookOpen }> = [
+  { value: 'book', label: 'Book', Icon: BookOpen },
+  { value: 'message', label: 'WhatsApp / Chat', Icon: MessageCircle },
+  { value: 'file', label: 'PDF / Notes', Icon: FileText },
+  { value: 'graduation', label: 'Graduation / Course', Icon: GraduationCap },
+  { value: 'mic', label: 'Spoken / Mic', Icon: Mic },
+  { value: 'brain', label: 'Study Habit / Brain', Icon: Brain },
+  { value: 'video', label: 'Video / Class', Icon: Video },
+  { value: 'clipboard', label: 'Mock Test', Icon: ClipboardCheck },
+  { value: 'headphones', label: 'Helpline', Icon: Headphones },
 ];
 
 const THUMBNAIL_VARIANTS: Array<{ value: ThumbnailVariant; label: string }> = [
@@ -71,10 +93,10 @@ const THUMBNAIL_VARIANTS: Array<{ value: ThumbnailVariant; label: string }> = [
   { value: 'free-classes', label: 'Cobalt Video Card' },
   { value: 'study-materials', label: 'Amber PDF Card' },
   { value: 'question-paper', label: 'Violet Archive Card' },
-  { value: 'photo', label: 'Custom Image URL' },
+  { value: 'photo', label: 'Uploaded Cover Photo' },
 ];
 
-type AdminTab = 'courses' | 'coupons' | 'reviews' | 'settings';
+type AdminTab = 'courses' | 'tabs' | 'coupons' | 'reviews' | 'settings';
 
 export function AdminView({
   firebaseUser,
@@ -91,15 +113,21 @@ export function AdminView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>([]);
   const [coupons, setCoupons] = useState<CouponRule[]>([]);
   const [reviews, setReviews] = useState<Testimonial[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(defaultSettings);
 
-  // Course editor modal state
+  // Course / PDF editor modal state
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
   const [isNewCourse, setIsNewCourse] = useState(false);
   const [savingCourse, setSavingCourse] = useState(false);
   const [descText, setDescText] = useState('');
+
+  // Homepage Tab editor modal state
+  const [editingTab, setEditingTab] = useState<BrowseCategory | null>(null);
+  const [isNewTab, setIsNewTab] = useState(false);
+  const [savingTab, setSavingTab] = useState(false);
 
   // Coupon form state
   const [newCouponCode, setNewCouponCode] = useState('');
@@ -118,30 +146,48 @@ export function AdminView({
   const isMatchingAdminEmail = isAdminEmailMatch(firebaseUser);
   const adminAllowed = isAdminUser(firebaseUser);
 
+  const categoryChoices = useMemo(() => {
+    const source = homeTabs.length > 0 ? homeTabs : BROWSE_CATEGORIES;
+    return source
+      .filter((t) => t.id !== 'mock-test' && t.id !== 'helpline')
+      .map((t) => ({ value: t.id, label: t.label }));
+  }, [homeTabs]);
+
   const loadAdminData = useCallback(async () => {
     if (!adminAllowed) return;
     setLoading(true);
     setErrorMsg(null);
-    try {
-      const [dbCourses, dbCoupons, dbReviews, dbSettings] = await Promise.all([
-        fetchCourses(),
-        fetchAllCouponsAdmin(),
-        fetchTestimonials(),
-        fetchSiteSettings(),
-      ]);
-      setCourses(dbCourses || []);
-      setCoupons(dbCoupons || []);
-      setReviews(dbReviews || []);
-      if (dbSettings) setSettings(dbSettings);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Could not load admin data. Check your permissions.'
-      );
-    } finally {
-      setLoading(false);
+    const results = await Promise.allSettled([
+      fetchCourses(),
+      fetchTabs(),
+      fetchAllCouponsAdmin(),
+      fetchTestimonials(),
+      fetchSiteSettings(),
+    ]);
+
+    const errors: string[] = [];
+    if (results[0].status === 'fulfilled') setCourses(results[0].value || []);
+    else errors.push(formatReadableError(results[0].reason));
+
+    if (results[1].status === 'fulfilled') setHomeTabs(results[1].value || []);
+    else errors.push(formatReadableError(results[1].reason));
+
+    if (results[2].status === 'fulfilled') setCoupons(results[2].value || []);
+    else errors.push(formatReadableError(results[2].reason));
+
+    if (results[3].status === 'fulfilled') setReviews(results[3].value || []);
+    else errors.push(formatReadableError(results[3].reason));
+
+    if (results[4].status === 'fulfilled' && results[4].value) {
+      setSettings(results[4].value);
+    } else if (results[4].status === 'rejected') {
+      errors.push(formatReadableError(results[4].reason));
     }
+
+    if (errors.length > 0) {
+      setErrorMsg(errors[0]);
+    }
+    setLoading(false);
   }, [adminAllowed]);
 
   useEffect(() => {
@@ -156,9 +202,7 @@ export function AdminView({
     try {
       await signInWithGoogle();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.'
-      );
+      setErrorMsg(formatReadableError(err, 'Google Sign-In was cancelled or failed.'));
     } finally {
       setSigningIn(false);
     }
@@ -173,9 +217,7 @@ export function AdminView({
       await sendAdminVerificationEmail(firebaseUser);
       setVerifyNotice('Verification email sent! Open the link in your inbox, then tap "Check Again".');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not send verification email.'
-      );
+      setErrorMsg(formatReadableError(err, 'Could not send verification email.'));
     } finally {
       setVerifying(false);
     }
@@ -194,9 +236,7 @@ export function AdminView({
         setVerifyNotice('Email is still unverified. Click the link in your email or sign in with Google.');
       }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not refresh sign-in status.'
-      );
+      setErrorMsg(formatReadableError(err, 'Could not refresh sign-in status.'));
     } finally {
       setVerifying(false);
     }
@@ -212,20 +252,24 @@ export function AdminView({
       await onDataUpdated();
       onNotify(`Imported ${added} starter item(s) to database`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to import starter catalog.');
+      setErrorMsg(formatReadableError(err, 'Failed to import starter catalog.'));
     } finally {
       setSeeding(false);
     }
   };
 
+  /* ---------- COURSES & PDFs ---------- */
+
   const openNewCourseModal = () => {
+    const defaultCat = categoryChoices[0]?.value || 'paid-courses';
+    const defaultCatLabel = categoryChoices[0]?.label || 'Paid Courses';
     const draft: CourseItem = {
       id: `course-${Date.now()}`,
       title: '',
       shortDesc: '',
       fullDescription: [],
-      category: 'paid-courses',
-      categoryLabel: 'Paid Courses',
+      category: defaultCat,
+      categoryLabel: defaultCatLabel,
       priceINR: 499,
       isNew: true,
       featured: false,
@@ -255,9 +299,11 @@ export function AdminView({
     setSavingCourse(true);
     setErrorMsg(null);
     try {
-      const catOption = CATEGORY_OPTIONS.find((c) => c.value === editingCourse.category);
+      const catOption = categoryChoices.find((c) => c.value === editingCourse.category);
+      const hasCoverPhoto = Boolean(editingCourse.thumbnailUrl && editingCourse.thumbnailUrl.trim());
       const prepared: CourseItem = {
         ...editingCourse,
+        thumbnailType: hasCoverPhoto ? 'photo' : editingCourse.thumbnailType === 'photo' ? 'class10-full' : editingCourse.thumbnailType,
         categoryLabel: catOption?.label || editingCourse.categoryLabel || 'Course',
         fullDescription: descText
           .split('\n')
@@ -268,9 +314,9 @@ export function AdminView({
       setEditingCourse(null);
       await loadAdminData();
       await onDataUpdated();
-      onNotify(isNewCourse ? 'Course created!' : 'Course updated!');
+      onNotify(isNewCourse ? 'Course / PDF added!' : 'Course / PDF updated!');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save course.');
+      setErrorMsg(formatReadableError(err, 'Failed to save course.'));
     } finally {
       setSavingCourse(false);
     }
@@ -282,16 +328,117 @@ export function AdminView({
       await deleteCourseAdmin(courseId);
       await loadAdminData();
       await onDataUpdated();
-      onNotify('Course deleted');
+      onNotify('Item deleted');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete course.');
+      setErrorMsg(formatReadableError(err, 'Failed to delete item.'));
     }
   };
+
+  /* ---------- HOMEPAGE TABS ---------- */
+
+  const handleSeedDefaultTabs = async () => {
+    setSeeding(true);
+    setErrorMsg(null);
+    try {
+      const count = await seedDefaultTabsAdmin();
+      await loadAdminData();
+      await onDataUpdated();
+      onNotify(count > 0 ? `Imported ${count} homepage tab(s)` : 'All default tabs already exist');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to import default tabs.'));
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const openNewTabModal = () => {
+    setIsNewTab(true);
+    setEditingTab({
+      id: `tab-${Date.now()}`,
+      label: '',
+      drawerLabel: '',
+      icon: 'book',
+      imageUrl: '',
+      description: '',
+      order: homeTabs.length,
+    });
+  };
+
+  const openEditTabModal = (t: BrowseCategory) => {
+    setIsNewTab(false);
+    setEditingTab({ ...t });
+  };
+
+  const handleSaveTab = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTab || !editingTab.label.trim()) return;
+    setSavingTab(true);
+    setErrorMsg(null);
+    try {
+      const cleanId = isNewTab
+        ? editingTab.label
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || `tab-${Date.now()}`
+        : editingTab.id;
+      await saveTabAdmin(
+        {
+          ...editingTab,
+          id: cleanId,
+          drawerLabel: editingTab.drawerLabel.trim() || editingTab.label.trim(),
+        },
+        isNewTab
+      );
+      setEditingTab(null);
+      await loadAdminData();
+      await onDataUpdated();
+      onNotify(isNewTab ? 'Homepage tab added!' : 'Homepage tab updated!');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to save tab.'));
+    } finally {
+      setSavingTab(false);
+    }
+  };
+
+  const handleMoveTab = async (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= homeTabs.length) return;
+    const reordered = [...homeTabs];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setHomeTabs(reordered);
+    try {
+      await Promise.all(
+        reordered.map((item, idx) => saveTabAdmin({ ...item, order: idx }, false))
+      );
+      await onDataUpdated();
+      onNotify('Tab order saved');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to reorder tabs.'));
+      await loadAdminData();
+    }
+  };
+
+  const handleDeleteTab = async (tabId: string, label: string) => {
+    if (!confirm(`Delete homepage tab "${label}"?`)) return;
+    try {
+      await deleteTabAdmin(tabId);
+      await loadAdminData();
+      await onDataUpdated();
+      onNotify('Homepage tab deleted');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to delete tab.'));
+    }
+  };
+
+  /* ---------- COUPONS, REVIEWS, SETTINGS ---------- */
 
   const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = newCouponCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (code.length < 2 || !newCouponLabel.trim()) return;
+    setErrorMsg(null);
     try {
       await saveCouponAdmin(
         {
@@ -309,50 +456,54 @@ export function AdminView({
       await loadAdminData();
       onNotify(`Coupon ${code} created!`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create coupon.');
+      setErrorMsg(formatReadableError(err, 'Failed to create coupon.'));
     }
   };
 
   const handleToggleCoupon = async (coupon: CouponRule) => {
+    setErrorMsg(null);
     try {
       await saveCouponAdmin({ ...coupon, active: !coupon.active }, false);
       await loadAdminData();
       onNotify(`Coupon ${coupon.code} ${coupon.active ? 'paused' : 'activated'}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update coupon.');
+      setErrorMsg(formatReadableError(err, 'Failed to update coupon.'));
     }
   };
 
   const handleDeleteCoupon = async (code: string) => {
+    setErrorMsg(null);
     try {
       await deleteCouponAdmin(code);
       await loadAdminData();
       onNotify(`Coupon ${code} deleted`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete coupon.');
+      setErrorMsg(formatReadableError(err, 'Failed to delete coupon.'));
     }
   };
 
   const handleDeleteReview = async (id: string) => {
+    setErrorMsg(null);
     try {
       await deleteTestimonialAdmin(id);
       await loadAdminData();
       await onDataUpdated();
       onNotify('Review removed');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to remove review.');
+      setErrorMsg(formatReadableError(err, 'Failed to remove review.'));
     }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
+    setErrorMsg(null);
     try {
       await saveSiteSettingsAdmin(settings);
       await onDataUpdated();
       onNotify('Site settings saved live!');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save settings.');
+      setErrorMsg(formatReadableError(err, 'Failed to save settings.'));
     } finally {
       setSavingSettings(false);
     }
@@ -380,7 +531,7 @@ export function AdminView({
             Admin Panel
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
-            Sign in with your verified Google admin account (<span className="font-semibold text-[#111827] dark:text-gray-200">{ADMIN_EMAIL}</span>) to manage courses, prices, suggestion PDFs, coupons, reviews, and helpline numbers.
+            Sign in with your verified Google admin account (<span className="font-semibold text-[#111827] dark:text-gray-200">{ADMIN_EMAIL}</span>) to manage courses, cover photos, homepage tabs, PDFs, coupons, reviews, and site settings.
           </p>
 
           {errorMsg && (
@@ -553,8 +704,8 @@ export function AdminView({
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
         {errorMsg && (
           <div className="flex items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-            <span className="break-all">{errorMsg}</span>
-            <button type="button" onClick={() => setErrorMsg(null)} className="cursor-pointer">
+            <span className="break-words">{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 cursor-pointer">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -570,7 +721,7 @@ export function AdminView({
                   Database is empty — import your starter catalog
                 </h2>
                 <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
-                  One click copies all Friendly Learning courses, suggestion PDFs, coupons, reviews, and helpline numbers into your live Firebase database.
+                  One click copies all starter courses, PDFs, homepage tabs, coupons, reviews, and helpline numbers into your live Firebase database.
                 </p>
               </div>
             </div>
@@ -588,11 +739,8 @@ export function AdminView({
         {/* Overview KPI Row */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: 'Live Courses', value: courses.length },
-            {
-              label: 'Suggestion PDFs',
-              value: courses.filter((c) => c.category === 'suggestion-pdf').length,
-            },
+            { label: 'Courses & PDFs', value: courses.length },
+            { label: 'Home Tabs', value: homeTabs.length },
             { label: 'Coupons', value: coupons.length },
             { label: 'Reviews', value: reviews.length },
           ].map((stat) => (
@@ -614,6 +762,7 @@ export function AdminView({
             {(
               [
                 { id: 'courses', label: 'Courses & PDFs' },
+                { id: 'tabs', label: 'Home Tabs' },
                 { id: 'coupons', label: 'Coupons' },
                 { id: 'reviews', label: 'Reviews' },
                 { id: 'settings', label: 'Site Settings' },
@@ -644,6 +793,29 @@ export function AdminView({
               Add Course / PDF
             </button>
           )}
+
+          {tab === 'tabs' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {homeTabs.length === 0 && (
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={handleSeedDefaultTabs}
+                  className="cursor-pointer rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                >
+                  {seeding ? 'Importing…' : 'Import Default 9 Tabs'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openNewTabModal}
+                className="btn-yellow flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold"
+              >
+                <Plus className="h-4 w-4" />
+                Add Home Tab
+              </button>
+            </div>
+          )}
         </div>
 
         {/* COURSES TAB */}
@@ -657,46 +829,151 @@ export function AdminView({
               </p>
             ) : (
               <div className="divide-y divide-gray-100 dark:divide-[#272A33]">
-                {courses.map((course) => (
-                  <div
-                    key={course.id}
-                    className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-gray-400">
-                        <span className="font-bold text-amber-600 dark:text-amber-400">
-                          {course.categoryLabel}
-                        </span>
-                        {course.featured && <span>· Featured</span>}
-                        {course.isNew && <span>· New</span>}
+                {courses.map((course) => {
+                  const thumb =
+                    course.thumbnailUrl && course.thumbnailUrl.startsWith('/src/assets/')
+                      ? `${import.meta.env.BASE_URL}${course.thumbnailUrl.slice(1)}`
+                      : course.thumbnailUrl;
+                  return (
+                    <div
+                      key={course.id}
+                      className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={course.title}
+                            referrerPolicy="no-referrer"
+                            className="h-12 w-20 shrink-0 rounded-lg border border-amber-200/60 object-cover dark:border-[#2C2A22]"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-amber-100/70 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                            NO IMG
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-gray-400">
+                            <span className="font-bold text-amber-600 dark:text-amber-400">
+                              {course.categoryLabel}
+                            </span>
+                            {course.featured && <span>· Featured</span>}
+                            {course.isNew && <span>· New</span>}
+                          </div>
+                          <p className="mt-0.5 truncate text-sm font-bold text-[#111827] dark:text-white">
+                            {course.title}
+                          </p>
+                          <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                            {course.teacher ? `${course.teacher} · ` : ''}
+                            {formatPrice(course.priceINR)}
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-0.5 truncate text-sm font-bold text-[#111827] dark:text-white">
-                        {course.title}
-                      </p>
-                      <p className="truncate text-xs text-gray-500 dark:text-gray-400">
-                        {course.teacher ? `${course.teacher} · ` : ''}
-                        {formatPrice(course.priceINR)}
-                      </p>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditCourseModal(course)}
+                          className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-200 dark:hover:bg-[#22252E]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(course.id, course.title)}
+                          aria-label={`Delete ${course.title}`}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditCourseModal(course)}
-                        className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-200 dark:hover:bg-[#22252E]"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCourse(course.id, course.title)}
-                        aria-label={`Delete ${course.title}`}
-                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* HOME TABS TAB */}
+        {tab === 'tabs' && (
+          <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]">
+            {loading ? (
+              <p className="p-8 text-center text-sm text-gray-500">Loading homepage tabs…</p>
+            ) : homeTabs.length === 0 ? (
+              <p className="p-8 text-center text-sm text-gray-500">
+                Using default 9 built-in tabs right now. Click &ldquo;Import Default 9 Tabs&rdquo; to edit/reorder/delete them, or &ldquo;Add Home Tab&rdquo; to create a new section!
+              </p>
+            ) : (
+              <div className="divide-y divide-gray-100 dark:divide-[#272A33]">
+                {homeTabs.map((item, idx) => {
+                  const iconMeta = ICON_OPTIONS.find((i) => i.value === item.icon) || ICON_OPTIONS[0];
+                  const IconComp = iconMeta.Icon;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.label}
+                            referrerPolicy="no-referrer"
+                            className="h-11 w-11 shrink-0 rounded-xl border border-amber-200/70 object-cover dark:border-[#2C2A22]"
+                          />
+                        ) : (
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                            <IconComp className="h-5 w-5" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-[#111827] dark:text-white">
+                            {item.label}
+                          </p>
+                          <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                            {item.description || `ID: ${item.id}`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveTab(idx, -1)}
+                          aria-label="Move up"
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === homeTabs.length - 1}
+                          onClick={() => handleMoveTab(idx, 1)}
+                          aria-label="Move down"
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditTabModal(item)}
+                          className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-200 dark:hover:bg-[#22252E]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTab(item.id, item.label)}
+                          aria-label={`Delete ${item.label}`}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -848,46 +1125,42 @@ export function AdminView({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  Website Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={60}
-                  value={settings.siteName}
-                  onChange={(e) => setSettings({ ...settings, siteName: e.target.value })}
-                  placeholder="e.g. Ganit Bhaban"
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                />
-              </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                Website Name
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={60}
+                value={settings.siteName}
+                onChange={(e) => setSettings({ ...settings, siteName: e.target.value })}
+                placeholder="e.g. Ganit Bhaban"
+                className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+              />
+            </div>
 
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Logo Image URL (optional)
-                  </label>
-                  {settings.logoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setSettings({ ...settings, logoUrl: '' })}
-                      className="cursor-pointer text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-400"
-                    >
-                      Use default icon
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="url"
-                  maxLength={500}
-                  value={settings.logoUrl}
-                  onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value })}
-                  placeholder="https://example.com/logo.png"
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                />
-              </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <ImageUploadField
+                label="Website Logo Image"
+                value={settings.logoUrl || ''}
+                onChange={(logoUrl) => setSettings({ ...settings, logoUrl })}
+                aspect="square"
+                maxWidth={280}
+                maxHeight={280}
+                maxBytes={85_000}
+                helperText="Square logo looks best · auto-compressed"
+              />
+              <ImageUploadField
+                label="About Us Cover Photo (optional)"
+                value={settings.aboutImageUrl || ''}
+                onChange={(aboutImageUrl) => setSettings({ ...settings, aboutImageUrl })}
+                aspect="video"
+                maxWidth={760}
+                maxHeight={460}
+                maxBytes={115_000}
+                helperText="Shown beside About Us text on homepage"
+              />
             </div>
 
             <div>
@@ -897,6 +1170,7 @@ export function AdminView({
               <textarea
                 rows={4}
                 required
+                maxLength={600}
                 value={settings.aboutText}
                 onChange={(e) => setSettings({ ...settings, aboutText: e.target.value })}
                 className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
@@ -923,6 +1197,8 @@ export function AdminView({
                 <input
                   type="text"
                   required
+                  minLength={6}
+                  maxLength={20}
                   value={settings.helplinePrimary}
                   onChange={(e) => setSettings({ ...settings, helplinePrimary: e.target.value })}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
@@ -934,6 +1210,7 @@ export function AdminView({
                 </label>
                 <input
                   type="text"
+                  maxLength={20}
                   value={settings.helplineSecondary}
                   onChange={(e) => setSettings({ ...settings, helplineSecondary: e.target.value })}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
@@ -945,6 +1222,7 @@ export function AdminView({
                 </label>
                 <input
                   type="text"
+                  maxLength={20}
                   value={settings.helplineTertiary}
                   onChange={(e) => setSettings({ ...settings, helplineTertiary: e.target.value })}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
@@ -964,7 +1242,7 @@ export function AdminView({
         )}
       </main>
 
-      {/* Course Editor Modal */}
+      {/* Course / PDF Editor Modal */}
       {editingCourse && (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
           <button
@@ -975,11 +1253,11 @@ export function AdminView({
           />
           <form
             onSubmit={handleSaveCourse}
-            className="animate-sheet-up relative z-10 max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl"
+            className="animate-sheet-up relative z-10 max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl"
           >
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-[#272A33]">
               <h2 className="text-lg font-extrabold text-[#111827] dark:text-white">
-                {isNewCourse ? 'Add New Course / PDF' : 'Edit Course'}
+                {isNewCourse ? 'Add New Course / PDF' : 'Edit Course / PDF'}
               </h2>
               <button
                 type="button"
@@ -990,7 +1268,24 @@ export function AdminView({
               </button>
             </div>
 
-            <div className="mt-4 space-y-3.5">
+            <div className="mt-4 space-y-4">
+              <ImageUploadField
+                label="Cover Page / Thumbnail Image"
+                value={editingCourse.thumbnailUrl || ''}
+                onChange={(thumbnailUrl) =>
+                  setEditingCourse({
+                    ...editingCourse,
+                    thumbnailUrl,
+                    thumbnailType: thumbnailUrl ? 'photo' : 'class10-full',
+                  })
+                }
+                aspect="video"
+                maxWidth={760}
+                maxHeight={460}
+                maxBytes={115_000}
+                helperText="Upload course or PDF cover photo directly from gallery"
+              />
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
                   Title
@@ -1010,19 +1305,19 @@ export function AdminView({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Category
+                    Section / Category
                   </label>
                   <select
                     value={editingCourse.category}
                     onChange={(e) =>
                       setEditingCourse({
                         ...editingCourse,
-                        category: e.target.value as CourseItem['category'],
+                        category: e.target.value,
                       })
                     }
                     className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                   >
-                    {CATEGORY_OPTIONS.map((opt) => (
+                    {categoryChoices.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
@@ -1107,48 +1402,30 @@ export function AdminView({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Card Thumbnail Style
-                  </label>
-                  <select
-                    value={editingCourse.thumbnailType}
-                    onChange={(e) =>
-                      setEditingCourse({
-                        ...editingCourse,
-                        thumbnailType: e.target.value as ThumbnailVariant,
-                      })
-                    }
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  >
-                    {THUMBNAIL_VARIANTS.map((v) => (
-                      <option key={v.value} value={v.value}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {editingCourse.thumbnailType === 'photo' ? (
+              {!editingCourse.thumbnailUrl && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                      Image URL
+                      Fallback Card Style (if no photo)
                     </label>
-                    <input
-                      type="text"
-                      value={editingCourse.thumbnailUrl || ''}
+                    <select
+                      value={editingCourse.thumbnailType === 'photo' ? 'class10-full' : editingCourse.thumbnailType}
                       onChange={(e) =>
                         setEditingCourse({
                           ...editingCourse,
-                          thumbnailUrl: e.target.value,
+                          thumbnailType: e.target.value as ThumbnailVariant,
                         })
                       }
-                      placeholder="https://..."
                       className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                    />
+                    >
+                      {THUMBNAIL_VARIANTS.filter((v) => v.value !== 'photo').map((v) => (
+                        <option key={v.value} value={v.value}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                ) : (
+
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
                       Card Badge Text
@@ -1166,10 +1443,10 @@ export function AdminView({
                       className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                     />
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              <div className="flex items-center gap-6 pt-1">
+              <div className="flex flex-wrap items-center gap-6 pt-1">
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
                   <input
                     type="checkbox"
@@ -1199,7 +1476,7 @@ export function AdminView({
               <button
                 type="button"
                 onClick={() => setEditingCourse(null)}
-                className="h-11 flex-1 cursor-pointer rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 dark:border-[#343846] dark:text-gray-200"
+                className="h-11 flex-1 cursor-pointer rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-200"
               >
                 Cancel
               </button>
@@ -1208,7 +1485,137 @@ export function AdminView({
                 disabled={savingCourse}
                 className="btn-yellow h-11 flex-[2] cursor-pointer rounded-xl text-sm font-bold disabled:opacity-60"
               >
-                {savingCourse ? 'Saving…' : 'Save Course'}
+                {savingCourse ? 'Saving…' : 'Save Course / PDF'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Home Tab Editor Modal */}
+      {editingTab && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
+          <button
+            type="button"
+            onClick={() => setEditingTab(null)}
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
+            aria-label="Close"
+          />
+          <form
+            onSubmit={handleSaveTab}
+            className="animate-sheet-up relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl"
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-[#272A33]">
+              <h2 className="text-lg font-extrabold text-[#111827] dark:text-white">
+                {isNewTab ? 'Add Homepage Tab' : 'Edit Homepage Tab'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingTab(null)}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <ImageUploadField
+                label="Tab Icon / Cover Photo (optional)"
+                value={editingTab.imageUrl || ''}
+                onChange={(imageUrl) => setEditingTab({ ...editingTab, imageUrl })}
+                aspect="square"
+                maxWidth={280}
+                maxHeight={280}
+                maxBytes={85_000}
+                helperText="Upload photo instead of default icon"
+              />
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Tab Title (shown on Homepage)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={editingTab.label}
+                  onChange={(e) =>
+                    setEditingTab({ ...editingTab, label: e.target.value })
+                  }
+                  placeholder="e.g. Physics Notes"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Menu Label (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={editingTab.drawerLabel}
+                  onChange={(e) =>
+                    setEditingTab({ ...editingTab, drawerLabel: e.target.value })
+                  }
+                  placeholder="Same as tab title if left blank"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Default Icon (if no photo uploaded)
+                </label>
+                <select
+                  value={editingTab.icon}
+                  onChange={(e) =>
+                    setEditingTab({
+                      ...editingTab,
+                      icon: e.target.value as CategoryIconName,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                >
+                  {ICON_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Short Description
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  value={editingTab.description}
+                  onChange={(e) =>
+                    setEditingTab({ ...editingTab, description: e.target.value })
+                  }
+                  placeholder="Shown inside this section"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setEditingTab(null)}
+                className="h-11 flex-1 cursor-pointer rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTab}
+                className="btn-yellow h-11 flex-[2] cursor-pointer rounded-xl text-sm font-bold disabled:opacity-60"
+              >
+                {savingTab ? 'Saving…' : 'Save Tab'}
               </button>
             </div>
           </form>
