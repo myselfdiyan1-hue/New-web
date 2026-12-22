@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,12 +14,12 @@ import {
   MessageCircle,
   RefreshCw,
   ShieldCheck,
-  Smartphone,
   Star,
   X,
 } from 'lucide-react';
 import { LEGAL_DOCS } from '../data/catalog';
 import {
+  claimUsedUtr,
   createPaymentOrder,
   DEFAULT_PAYMENT_SETTINGS,
   fetchUserOrders,
@@ -448,6 +449,12 @@ export function CheckoutModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [usedUtrs, setUsedUtrs] = useState<string[]>([]);
+  const [mismatchAlert, setMismatchAlert] = useState<{
+    message: string;
+    expectedAmount: number;
+    receivedAmount: number;
+    extractedUtr?: string;
+  } | null>(null);
   const verifyingRef = useRef(false);
 
   const upiId = paymentSettings.upiId.trim();
@@ -479,6 +486,7 @@ export function CheckoutModal({
     setStatusMessage(null);
     setErrorMsg(null);
     setOrderId(null);
+    setMismatchAlert(null);
     setCopiedUpi(false);
     setCopiedOrderRef(false);
     verifyingRef.current = false;
@@ -545,10 +553,27 @@ export function CheckoutModal({
           message?: string;
           extractedUtr?: string;
           matchType?: string;
+          expectedAmount?: number;
+          receivedAmount?: number;
         };
 
         if (data.status === 'verified') {
           const capturedUtr = (data.extractedUtr || orderRef).toUpperCase().replace(/[^A-Z0-9]/g, '');
+          const finalUtr = capturedUtr.length >= 6 ? capturedUtr : orderRef.replace(/[^A-Z0-9]/g, '');
+          const claimResult = await claimUsedUtr({
+            utr: finalUtr,
+            userId: user.uid,
+            courseId: payload.course.id,
+            orderRef,
+          });
+          if (claimResult === 'duplicate') {
+            setUsedUtrs((prev) => (prev.includes(finalUtr) ? prev : [...prev, finalUtr]));
+            setAutoStatusNote(
+              `Skipped already-used UTR (${finalUtr}) — waiting for a fresh payment.`
+            );
+            return;
+          }
+          setMismatchAlert(null);
           const createdId = await createPaymentOrder({
             orderRef,
             userId: user.uid,
@@ -559,19 +584,33 @@ export function CheckoutModal({
             amountINR: payload.finalINR,
             currency: payload.currency,
             couponCode: payload.couponCode || undefined,
-            utr: capturedUtr.length >= 6 ? capturedUtr : orderRef,
+            utr: finalUtr,
             verifyMessage:
               data.matchType === 'order_ref'
                 ? `Auto-verified by Order ID (${orderRef})`
-                : `Auto-verified by FamPay email (UTR: ${capturedUtr})`,
+                : `Auto-verified by FamPay email (UTR: ${finalUtr})`,
           });
           setOrderId(createdId);
-          setUtr(capturedUtr);
+          setUtr(finalUtr);
           onConfirmEnroll(payload.course.id);
           setStatusMessage(
             data.message || `Payment detected automatically! Order ${orderRef} unlocked.`
           );
           setStep('success');
+        } else if (data.status === 'amount_mismatch') {
+          const received = Number(data.receivedAmount ?? 0);
+          const expected = Number(data.expectedAmount ?? payload.finalINR);
+          setMismatchAlert({
+            message:
+              data.message ||
+              `Amount mismatch alert: Received ₹${received}, expected ₹${expected}. Payment cannot be unlocked.`,
+            expectedAmount: expected,
+            receivedAmount: received,
+            extractedUtr: data.extractedUtr,
+          });
+          setAutoStatusNote(
+            `Blocked: received ₹${received} instead of ₹${expected}.`
+          );
         } else if (data.status === 'not_configured') {
           setAutoStatusNote(
             'Auto-verify backend not configured yet — enter UTR below or add Gmail env vars in Netlify.'
@@ -608,21 +647,21 @@ export function CheckoutModal({
     ]
   );
 
-  // Automatic 5-second background polling while checkout is open
+  // Automatic 5-second background polling while checkout is open (pauses once mismatch alert triggers)
   useEffect(() => {
-    if (!canAutoPoll || step !== 'pay' || secondsLeft <= 0) return;
+    if (!canAutoPoll || step !== 'pay' || secondsLeft <= 0 || mismatchAlert) return;
     const interval = window.setInterval(() => {
       checkAutoPayment(false);
     }, 5500);
     return () => window.clearInterval(interval);
-  }, [canAutoPoll, step, secondsLeft, checkAutoPayment]);
+  }, [canAutoPoll, step, secondsLeft, mismatchAlert, checkAutoPayment]);
 
   const upiUri = useMemo(() => {
     if (!payload || !upiId) return '';
+    // Static-style QR without prefilled am= avoids PhonePe/GPay gallery security declines
     const params = new URLSearchParams({
       pa: upiId,
       pn: payeeName,
-      am: String(Math.max(1, Math.round(payload.finalINR))),
       cu: 'INR',
       tn: orderRef || payload.course.title.slice(0, 32),
     });
@@ -678,7 +717,7 @@ export function CheckoutModal({
     }
 
     setSubmitting(true);
-    let verifyStatus: 'verified' | 'pending' | 'not_configured' | 'error' = 'pending';
+    let verifyStatus: 'verified' | 'duplicate_utr' | 'amount_mismatch' | 'pending' | 'not_configured' | 'error' = 'pending';
     let verifyText = 'Waiting for admin verification';
 
     try {
@@ -694,10 +733,41 @@ export function CheckoutModal({
             }),
           });
           if (resp.ok) {
-            const data = (await resp.json()) as { status?: string; message?: string };
+            const data = (await resp.json()) as {
+              status?: string;
+              message?: string;
+              expectedAmount?: number;
+              receivedAmount?: number;
+              extractedUtr?: string;
+            };
             if (data.status === 'verified') {
-              verifyStatus = 'verified';
-              verifyText = data.message || 'Auto-verified via Gmail payment alert!';
+              const claimResult = await claimUsedUtr({
+                utr: cleanUtr,
+                userId: user.uid,
+                courseId: payload.course.id,
+                orderRef,
+              });
+              if (claimResult === 'duplicate') {
+                verifyStatus = 'duplicate_utr';
+                verifyText = `Duplicate UTR alert: UTR ${cleanUtr} has already been used to unlock another product. Please make a fresh payment.`;
+              } else {
+                verifyStatus = 'verified';
+                verifyText = data.message || 'Auto-verified via Gmail payment alert!';
+                setMismatchAlert(null);
+              }
+            } else if (data.status === 'amount_mismatch') {
+              const received = Number(data.receivedAmount ?? 0);
+              const expected = Number(data.expectedAmount ?? payload.finalINR);
+              verifyStatus = 'amount_mismatch';
+              verifyText =
+                data.message ||
+                `FRAUD ALERT: Expected ₹${expected}, received ₹${received}.`;
+              setMismatchAlert({
+                message: verifyText,
+                expectedAmount: expected,
+                receivedAmount: received,
+                extractedUtr: data.extractedUtr || cleanUtr,
+              });
             } else if (data.status === 'not_configured') {
               verifyStatus = 'not_configured';
               verifyText = 'Saved for quick admin approval (auto-verify backend pending setup).';
@@ -728,7 +798,11 @@ export function CheckoutModal({
         verifyMessage:
           verifyStatus === 'verified'
             ? `Auto-verified via UTR (${cleanUtr}) — unlocked`
-            : verifyText,
+            : verifyStatus === 'duplicate_utr'
+              ? `FRAUD ALERT: Duplicate UTR (${cleanUtr}) reused`
+              : verifyStatus === 'amount_mismatch'
+                ? `FRAUD ALERT: ${verifyText}`
+                : verifyText,
       });
       setOrderId(createdId);
 
@@ -736,6 +810,8 @@ export function CheckoutModal({
         onConfirmEnroll(payload.course.id);
         setStatusMessage(verifyText);
         setStep('success');
+      } else if (verifyStatus === 'amount_mismatch' || verifyStatus === 'duplicate_utr') {
+        setErrorMsg(verifyText);
       } else {
         setStatusMessage(verifyText);
         setStep('pending');
@@ -935,7 +1011,10 @@ export function CheckoutModal({
               ) : (
                 <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 text-center dark:border-[#2C2A22] dark:bg-[#111319]">
                   <p className="mb-2.5 text-xs font-bold text-[#111827] dark:text-white">
-                    Step 1: Scan QR with FamPay, PhonePe, GPay or Paytm
+                    Step 1: Scan or Download QR &amp; Pay Exactly{' '}
+                    <span className="text-amber-700 dark:text-amber-300">
+                      ₹{payload.finalINR}
+                    </span>
                   </p>
                   <StyledQrCode
                     value={upiUri}
@@ -945,7 +1024,7 @@ export function CheckoutModal({
                     size={196}
                     showDownload
                     downloadFileName={`${payeeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-pay-rs${payload.finalINR}.png`}
-                    caption={`Pay exactly ₹${payload.finalINR} to ${payeeName}`}
+                    caption={`Enter exact amount ₹${payload.finalINR} in your UPI app`}
                   />
 
                   <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2 dark:border-[#2C2A22] dark:bg-[#1A1C24]">
@@ -969,7 +1048,7 @@ export function CheckoutModal({
                     </button>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-100/50 px-3 py-1.5 text-[11px] dark:border-amber-500/30 dark:bg-amber-500/10">
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-100/50 px-3 py-1.5 text-[11px] dark:border-amber-500/30 dark:bg-amber-500/10">
                     <span className="font-medium text-amber-900 dark:text-amber-200">
                       Order ID: <strong className="font-mono tracking-wide">{orderRef}</strong>
                     </span>
@@ -990,14 +1069,51 @@ export function CheckoutModal({
                     </button>
                   </div>
 
-                  <a
-                    href={upiUri}
-                    className="mt-2.5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#111827] text-xs font-bold text-white transition-colors hover:bg-gray-800 dark:bg-amber-400 dark:text-[#111827]"
-                  >
-                    <Smartphone className="h-3.5 w-3.5" />
-                    Pay ₹{payload.finalINR} via UPI App
-                    <ExternalLink className="h-3 w-3 opacity-80" />
-                  </a>
+                  <p className="mt-2.5 text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
+                    Scan from another phone, download QR to pay from gallery, or copy the UPI ID above. Enter{' '}
+                    <strong className="text-[#111827] dark:text-white">₹{payload.finalINR}</strong>{' '}
+                    exactly — underpaid transactions are automatically flagged and not unlocked.
+                  </p>
+                </div>
+              )}
+
+              {/* Fraud / Underpayment Amount Mismatch Alert */}
+              {mismatchAlert && (
+                <div className="rounded-2xl border border-red-300 bg-red-50 p-3.5 text-left dark:border-red-500/40 dark:bg-red-500/15">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold uppercase tracking-wide text-red-800 dark:text-red-200">
+                        Payment Amount Mismatch Alert
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-red-700 dark:text-red-200/90">
+                        {mismatchAlert.message}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold">
+                        <span className="rounded-md bg-white/80 px-2 py-0.5 text-red-800 dark:bg-black/25 dark:text-red-200">
+                          Expected: ₹{mismatchAlert.expectedAmount}
+                        </span>
+                        <span className="rounded-md bg-white/80 px-2 py-0.5 text-red-800 dark:bg-black/25 dark:text-red-200">
+                          Received: ₹{mismatchAlert.receivedAmount}
+                        </span>
+                        {mismatchAlert.extractedUtr && (
+                          <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-red-800 dark:bg-black/25 dark:text-red-200">
+                            UTR: {mismatchAlert.extractedUtr}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMismatchAlert(null);
+                          setAutoStatusNote('Rechecking for full payment…');
+                        }}
+                        className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-red-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                      >
+                        Resume Auto-Check
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 

@@ -51,6 +51,26 @@ function amountMatches(haystack: string, expectedAmount: number): boolean {
   return patterns.some((re) => re.test(haystack));
 }
 
+/**
+ * Extracts the currency amount mentioned in a FamPay / UPI credit alert email.
+ */
+function extractReceivedAmount(haystack: string): number | null {
+  const patterns = [
+    /(?:received|credited|paid(?:\s+you)?|amount)\D{0,24}(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i,
+    /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i,
+  ];
+  for (const re of patterns) {
+    const match = haystack.match(re);
+    if (match?.[1]) {
+      const parsed = Number(match[1].replace(/,/g, ''));
+      if (Number.isFinite(parsed) && parsed > 0 && parsed <= 1_000_000) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+}
+
 function looksLikePaymentCreditEmail(subject: string, text: string): boolean {
   const lower = `${subject}\n${text}`.toLowerCase();
   const creditKeywords = [
@@ -212,11 +232,17 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     lock = await client.getMailboxLock('INBOX');
 
     const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
-    const uids = await client.search({ since }, { uid: true });
+    const rawUids = await client.search({ since }, { uid: true });
+    const uids = Array.isArray(rawUids) ? rawUids : [];
     const recentUids = uids.slice(-45).reverse();
 
     // Two-pass check when polling by orderRef so an exact Order ID match always wins over amount-only
     let fallbackFreshMatch: { extractedUtr: string; emailDateMs: number } | null = null;
+    let mismatchAlert: {
+      receivedAmount: number;
+      extractedUtr: string | null;
+      matchBy: 'utr' | 'order_ref';
+    } | null = null;
 
     for (const uid of recentUids) {
       const msg = await client.fetchOne(uid, { source: true, internalDate: true }, { uid: true });
@@ -228,27 +254,34 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       const combined = `${subject}\n${textBody}`;
       const combinedUpper = combined.toUpperCase();
 
-      if (!amountMatches(combined, amount)) continue;
-
       const emailDateMs =
         parsed.date?.getTime() ||
         (msg.internalDate instanceof Date ? msg.internalDate.getTime() : 0);
 
+      const exactAmount = amountMatches(combined, amount);
+
       // Mode 1: Explicit manual UTR match (exact UTR + exact amount)
       if (hasUtr) {
         if (combinedUpper.includes(utr)) {
-          return {
-            statusCode: 200,
-            headers,
-            body: JSON.stringify({
-              status: 'verified',
-              matchType: 'utr',
-              utr,
-              extractedUtr: extractUtrFromEmail(combined) || utr,
-              matchedAmount: amount,
-              message: 'Payment verified in Gmail inbox using UTR! Unlocking now.',
-            }),
-          };
+          const extractedUtr = extractUtrFromEmail(combined) || utr;
+          if (exactAmount) {
+            return {
+              statusCode: 200,
+              headers,
+              body: JSON.stringify({
+                status: 'verified',
+                matchType: 'utr',
+                utr,
+                extractedUtr,
+                matchedAmount: amount,
+                message: 'Payment verified in Gmail inbox using UTR! Unlocking now.',
+              }),
+            };
+          }
+          const receivedAmount = extractReceivedAmount(combined);
+          if (receivedAmount !== null && !mismatchAlert) {
+            mismatchAlert = { receivedAmount, extractedUtr, matchBy: 'utr' };
+          }
         }
         continue;
       }
@@ -259,21 +292,30 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       const extractedUtr = extractUtrFromEmail(combined);
       if (extractedUtr && excludeUtrs.has(extractedUtr)) continue;
 
-      // Best match: exact Order ID note inside email + exact amount
+      // Exact Order ID note inside email
       if (hasOrderRef && combinedUpper.includes(orderRef)) {
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({
-            status: 'verified',
-            matchType: 'order_ref',
-            orderRef,
-            extractedUtr: extractedUtr || orderRef,
-            matchedAmount: amount,
-            message: `Payment matched Order ${orderRef}! Auto-unlocking now.`,
-          }),
-        };
+        if (exactAmount) {
+          return {
+            statusCode: 200,
+            headers,
+            body: JSON.stringify({
+              status: 'verified',
+              matchType: 'order_ref',
+              orderRef,
+              extractedUtr: extractedUtr || orderRef,
+              matchedAmount: amount,
+              message: `Payment matched Order ${orderRef}! Auto-unlocking now.`,
+            }),
+          };
+        }
+        const receivedAmount = extractReceivedAmount(combined);
+        if (receivedAmount !== null && !mismatchAlert) {
+          mismatchAlert = { receivedAmount, extractedUtr, matchBy: 'order_ref' };
+        }
+        continue;
       }
+
+      if (!exactAmount) continue;
 
       // Secondary auto match: fresh FamPay/UPI email received AFTER checkout started with exact amount + UTR
       if (
@@ -284,6 +326,26 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       ) {
         fallbackFreshMatch = { extractedUtr, emailDateMs };
       }
+    }
+
+    if (mismatchAlert) {
+      const isUnderpaid = mismatchAlert.receivedAmount < amount;
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({
+          status: 'amount_mismatch',
+          matchBy: mismatchAlert.matchBy,
+          orderRef: hasOrderRef ? orderRef : undefined,
+          utr: hasUtr ? utr : undefined,
+          extractedUtr: mismatchAlert.extractedUtr || undefined,
+          expectedAmount: amount,
+          receivedAmount: mismatchAlert.receivedAmount,
+          message: isUnderpaid
+            ? `Amount mismatch alert: Received ₹${mismatchAlert.receivedAmount}, but expected ₹${amount}. Payment cannot be unlocked.`
+            : `Amount mismatch alert: Received ₹${mismatchAlert.receivedAmount} instead of ₹${amount}. Please contact admin for adjustment.`,
+        }),
+      };
     }
 
     if (!hasUtr && fallbackFreshMatch) {

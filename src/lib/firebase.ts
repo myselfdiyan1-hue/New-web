@@ -808,6 +808,35 @@ export async function createPaymentOrder(
   }
 }
 
+export async function claimUsedUtr(input: {
+  utr: string;
+  userId: string;
+  courseId: string;
+  orderRef?: string;
+}): Promise<'claimed' | 'duplicate'> {
+  const cleanUtr = input.utr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 32);
+  if (cleanUtr.length < 6) {
+    throw new Error('Invalid UTR format.');
+  }
+  const path = `usedUtrs/${cleanUtr}`;
+  try {
+    await setDoc(doc(db, 'usedUtrs', cleanUtr), {
+      utr: cleanUtr,
+      userId: input.userId,
+      courseId: input.courseId.slice(0, 128),
+      orderRef: (input.orderRef || '').trim().toUpperCase().slice(0, 24),
+      claimedAt: serverTimestamp(),
+    });
+    return 'claimed';
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code || '';
+    if (code === 'permission-denied' || code === 'already-exists') {
+      return 'duplicate';
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
 export async function fetchAllOrdersAdmin(): Promise<PaymentOrder[]> {
   const path = 'orders';
   try {

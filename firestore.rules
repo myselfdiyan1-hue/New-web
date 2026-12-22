@@ -227,6 +227,17 @@ service cloud.firestore {
         data.enrolledAt is timestamp;
     }
 
+    function isValidUsedUtr(data, utrId) {
+      return data.keys().hasAll(['utr', 'userId', 'courseId', 'claimedAt']) &&
+        data.keys().hasOnly(['utr', 'userId', 'courseId', 'orderRef', 'claimedAt']) &&
+        data.utr is string && data.utr == utrId && data.utr.size() >= 6 && data.utr.size() <= 32 &&
+        data.utr.matches('^[A-Z0-9]+$') &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 128 &&
+        (!('orderRef' in data) || (data.orderRef is string && data.orderRef.size() <= 24)) &&
+        data.claimedAt is timestamp;
+    }
+
     // Homepage Browse tabs (public read, admin-only write)
     match /tabs/{tabId} {
       allow get: if isValidId(tabId);
@@ -373,6 +384,18 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/courses/$(courseId));
       allow update: if false;
       allow delete: if isAdmin() && isValidId(uid) && isValidId(courseId);
+    }
+
+    // Immutable global UTR lock: prevents reusing the same UTR across users or products
+    match /usedUtrs/{utrId} {
+      allow get: if isValidId(utrId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(utrId) && isValidUsedUtr(incoming(), utrId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().claimedAt == request.time &&
+        exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(utrId);
     }
   }
 }

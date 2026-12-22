@@ -177,6 +177,19 @@
         "enrolledAt": { "type": "string", "format": "date-time" }
       },
       "required": ["courseId", "userId", "enrolledAt"]
+    },
+    "UsedUtr": {
+      "title": "UsedUtr",
+      "description": "Immutable global lock record ensuring a verified UTR can only ever unlock one product across all users.",
+      "type": "object",
+      "properties": {
+        "utr": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderRef": { "type": "string", "maxLength": 24 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["utr", "userId", "courseId", "claimedAt"]
     }
   },
   "firestore": {
@@ -219,6 +232,10 @@
     "/users/{uid}/enrollments/{courseId}": {
       "schema": { "$ref": "#/entities/Enrollment" },
       "description": "Private per-user enrollment records accessible strictly by owner or admin."
+    },
+    "/usedUtrs/{utrId}": {
+      "schema": { "$ref": "#/entities/UsedUtr" },
+      "description": "Immutable global UTR claim locks enforcing one-time use per verified payment reference."
     }
   }
 }

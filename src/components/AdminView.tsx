@@ -1502,7 +1502,13 @@ export function AdminView({
                           {order.userName} · {order.userEmail || order.userId} · {order.createdAtLabel}
                         </p>
                         {order.verifyMessage && (
-                          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          <p
+                            className={`text-[11px] font-medium ${
+                              /fraud alert|amount mismatch|duplicate utr/i.test(order.verifyMessage)
+                                ? 'rounded-md border border-red-200 bg-red-50 px-2 py-1 font-bold text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
                             {order.verifyMessage}
                           </p>
                         )}
