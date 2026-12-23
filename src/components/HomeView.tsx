@@ -17,8 +17,8 @@ import {
   User,
   Video,
 } from 'lucide-react';
-import { BROWSE_CATEGORIES } from '../data/catalog';
 import type { BrowseCategory, CategoryId, CourseItem, Testimonial } from '../types';
+import { isPdfProduct } from '../utils/courseType';
 import { CourseThumbnail } from './CourseThumbnail';
 import { formatPrice } from '../utils/format';
 
@@ -57,8 +57,9 @@ export function HomeView({
   onSelectCourse,
   onOpenReviewModal,
 }: HomeViewProps) {
-  const activeCategories = categories.length > 0 ? categories : BROWSE_CATEGORIES;
+  const activeCategories = categories;
   const carouselRef = useRef<HTMLDivElement>(null);
+  const testimonialsRef = useRef<HTMLDivElement>(null);
 
   const scrollCarousel = (direction: 'left' | 'right') => {
     if (!carouselRef.current) return;
@@ -68,6 +69,18 @@ export function HomeView({
       behavior: 'smooth',
     });
   };
+
+  const scrollTestimonials = (direction: 'left' | 'right') => {
+    if (!testimonialsRef.current) return;
+    const distance = Math.max(280, testimonialsRef.current.clientWidth * 0.75);
+    testimonialsRef.current.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
+
+  const hasAboutContent =
+    aboutText.trim().length > 0 || Boolean(aboutImageUrl && aboutImageUrl.trim().length > 0);
 
   return (
     <div className="relative mx-auto max-w-6xl space-y-10 px-4 pt-6 sm:px-6 sm:pt-8">
@@ -172,6 +185,7 @@ export function HomeView({
         >
           {featuredCourses.map((course, idx) => {
             const isEnrolled = enrolledIds.includes(course.id);
+            const isPdf = isPdfProduct(course);
             return (
               <article
                 key={course.id}
@@ -210,7 +224,7 @@ export function HomeView({
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          Enrolled
+                          {isPdf ? 'Purchased' : 'Enrolled'}
                         </span>
                       </>
                     )}
@@ -226,7 +240,7 @@ export function HomeView({
 
                   <div className="mt-4 flex items-center justify-between">
                     <span className="text-xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
-                      {isEnrolled ? 'Unlocked' : formatPrice(course.priceINR)}
+                      {isEnrolled ? (isPdf ? 'PDF Ready' : 'Unlocked') : formatPrice(course.priceINR)}
                     </span>
                     <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
                       {course.validity}
@@ -260,95 +274,132 @@ export function HomeView({
             </h2>
             <div className="mt-1 h-1 w-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500" />
           </div>
-          <button
-            type="button"
-            onClick={onOpenReviewModal}
-            aria-label="Add a testimonial"
-            className="btn-yellow glow-accent flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-          >
-            <Plus className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {testimonials.length > 1 && (
+              <div className="hidden items-center gap-1.5 sm:flex">
+                <button
+                  type="button"
+                  onClick={() => scrollTestimonials('left')}
+                  aria-label="Scroll testimonials left"
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-amber-200 bg-white text-gray-800 transition-all hover:scale-105 hover:border-amber-400 hover:bg-amber-50 active:scale-95 dark:border-[#2C2A22] dark:bg-[#17181D] dark:text-amber-200 dark:hover:bg-[#23211A]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollTestimonials('right')}
+                  aria-label="Scroll testimonials right"
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-amber-200 bg-white text-gray-800 transition-all hover:scale-105 hover:border-amber-400 hover:bg-amber-50 active:scale-95 dark:border-[#2C2A22] dark:bg-[#17181D] dark:text-amber-200 dark:hover:bg-[#23211A]"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onOpenReviewModal}
+              aria-label="Add a testimonial"
+              className="btn-yellow glow-accent flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {testimonials.map((item, idx) => (
-            <article
-              key={item.id}
-              style={{ animationDelay: `${idx * 55}ms` }}
-              className="animate-card-rise hover-lift flex flex-col rounded-2xl border border-amber-200/70 bg-white p-5 hover:border-amber-400 dark:border-[#2C2A22] dark:bg-[#17181D] dark:hover:border-amber-400/50"
-            >
-              <Quote className="h-7 w-7 fill-amber-400 text-amber-500 dark:fill-amber-400 dark:text-amber-400" />
+        {testimonials.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-amber-200/80 bg-white/70 px-5 py-8 text-center dark:border-[#2C2A22] dark:bg-[#17181D]/60">
+            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
+              No reviews yet — tap <span className="font-bold text-amber-600 dark:text-amber-400">+</span> to share the first review!
+            </p>
+          </div>
+        ) : (
+          <div
+            ref={testimonialsRef}
+            className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-3 pt-1 sm:mx-0 sm:px-0"
+          >
+            {testimonials.map((item, idx) => (
+              <article
+                key={item.id}
+                style={{ animationDelay: `${idx * 55}ms` }}
+                className="animate-card-rise hover-lift flex w-[82%] max-w-[320px] shrink-0 snap-start flex-col rounded-2xl border border-amber-200/70 bg-white p-5 hover:border-amber-400 dark:border-[#2C2A22] dark:bg-[#17181D] dark:hover:border-amber-400/50"
+              >
+                <Quote className="h-7 w-7 fill-amber-400 text-amber-500 dark:fill-amber-400 dark:text-amber-400" />
 
-              <div className="mt-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-                  <User className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-[#111827] dark:text-white">
-                    {item.name}
-                  </p>
-                  <div className="mt-0.5 flex items-center gap-1">
-                    {Array.from({ length: 5 }).map((_, starIdx) => (
-                      <Star
-                        key={starIdx}
-                        className={`h-3.5 w-3.5 ${
-                          starIdx < item.rating
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-gray-300 dark:text-gray-600'
-                        }`}
-                      />
-                    ))}
-                    <span className="ml-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                      {item.role}
-                    </span>
+                <div className="mt-4 flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                    <User className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#111827] dark:text-white">
+                      {item.name}
+                    </p>
+                    <div className="mt-0.5 flex items-center gap-1">
+                      {Array.from({ length: 5 }).map((_, starIdx) => (
+                        <Star
+                          key={starIdx}
+                          className={`h-3.5 w-3.5 ${
+                            starIdx < item.rating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-gray-300 dark:text-gray-600'
+                          }`}
+                        />
+                      ))}
+                      <span className="ml-1.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                        {item.role}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <p className="mt-3.5 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
-                {item.comment}
-              </p>
-            </article>
-          ))}
-        </div>
+                <p className="mt-3.5 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+                  {item.comment}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* About Us Section */}
-      <section
-        aria-labelledby="about-heading"
-        className="hover-lift relative overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/50 to-yellow-50/70 p-6 dark:border-[#2C2A22] dark:from-[#17181D] dark:via-[#1B1914] dark:to-[#1F1B12] sm:p-8"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-amber-300/25 blur-2xl dark:bg-amber-400/10"
-        />
-        <h2
-          id="about-heading"
-          className="relative text-xl font-extrabold tracking-tight text-[#111827] dark:text-white sm:text-2xl"
+      {/* About Us Section (shown only when Admin adds content) */}
+      {hasAboutContent && (
+        <section
+          aria-labelledby="about-heading"
+          className="hover-lift relative overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/50 to-yellow-50/70 p-6 dark:border-[#2C2A22] dark:from-[#17181D] dark:via-[#1B1914] dark:to-[#1F1B12] sm:p-8"
         >
-          About Us
-        </h2>
-        <div className="relative mt-1.5 h-1 w-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500" />
-        <div className="relative mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
-          {aboutImageUrl && (
-            <div className="aspect-[16/9] w-full shrink-0 overflow-hidden rounded-2xl border border-amber-200/70 bg-white dark:border-[#2C2A22] sm:w-64">
-              <img
-                src={
-                  aboutImageUrl.startsWith('/src/assets/')
-                    ? `${import.meta.env.BASE_URL}${aboutImageUrl.slice(1)}`
-                    : aboutImageUrl
-                }
-                alt="About"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-            </div>
-          )}
-          <p className="max-w-2xl text-[15px] leading-relaxed text-gray-700 dark:text-gray-300 sm:text-base">
-            {aboutText}
-          </p>
-        </div>
-      </section>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-amber-300/25 blur-2xl dark:bg-amber-400/10"
+          />
+          <h2
+            id="about-heading"
+            className="relative text-xl font-extrabold tracking-tight text-[#111827] dark:text-white sm:text-2xl"
+          >
+            About Us
+          </h2>
+          <div className="relative mt-1.5 h-1 w-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500" />
+          <div className="relative mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
+            {aboutImageUrl && aboutImageUrl.trim().length > 0 && (
+              <div className="aspect-[16/9] w-full shrink-0 overflow-hidden rounded-2xl border border-amber-200/70 bg-white dark:border-[#2C2A22] sm:w-64">
+                <img
+                  src={
+                    aboutImageUrl.startsWith('/src/assets/')
+                      ? `${import.meta.env.BASE_URL}${aboutImageUrl.slice(1)}`
+                      : aboutImageUrl
+                  }
+                  alt="About"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            )}
+            {aboutText.trim().length > 0 && (
+              <p className="max-w-2xl whitespace-pre-line text-[15px] leading-relaxed text-gray-700 dark:text-gray-300 sm:text-base">
+                {aboutText}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

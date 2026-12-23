@@ -86,7 +86,7 @@
         "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "logoUrl": { "type": "string", "maxLength": 140000 },
         "aboutImageUrl": { "type": "string", "maxLength": 220000 },
-        "aboutText": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "aboutText": { "type": "string", "minLength": 0, "maxLength": 600 },
         "whatsappGroupUrl": { "type": "string", "maxLength": 500 },
         "helplinePrimary": { "type": "string", "minLength": 6, "maxLength": 20 },
         "helplineSecondary": { "type": "string", "maxLength": 20 },

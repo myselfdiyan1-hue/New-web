@@ -137,7 +137,7 @@ service cloud.firestore {
         (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60)) &&
         (!('logoUrl' in data) || isSafeImageUrl(data.logoUrl, 140000)) &&
         (!('aboutImageUrl' in data) || isSafeImageUrl(data.aboutImageUrl, 220000)) &&
-        data.aboutText is string && data.aboutText.size() >= 1 && data.aboutText.size() <= 600 &&
+        data.aboutText is string && data.aboutText.size() <= 600 &&
         data.helplinePrimary is string && data.helplinePrimary.size() >= 6 && data.helplinePrimary.size() <= 20 &&
         (!('whatsappGroupUrl' in data) || isSafeHttpOrEmpty(data.whatsappGroupUrl, 500)) &&
         (!('helplineSecondary' in data) || (data.helplineSecondary is string && data.helplineSecondary.size() <= 20)) &&

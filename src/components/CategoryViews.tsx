@@ -10,7 +10,6 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
-  BROWSE_CATEGORIES,
   LEADERBOARD_ENTRIES,
   MOCK_TESTS,
 } from '../data/catalog';
@@ -22,6 +21,7 @@ import type {
   SiteSettings,
   UserSession,
 } from '../types';
+import { isPdfProduct } from '../utils/courseType';
 import { CourseThumbnail } from './CourseThumbnail';
 import { formatPrice } from '../utils/format';
 
@@ -58,7 +58,7 @@ export function CategoryViews({
   const [channelFilter, setChannelFilter] = useState<'all' | 'helpline' | 'updates'>('all');
   const [showChannels, setShowChannels] = useState(false);
 
-  const list = categories.length > 0 ? categories : BROWSE_CATEGORIES;
+  const list = categories;
   const meta: BrowseCategory = list.find((c) => c.id === category) || {
     id: category,
     label: category.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
@@ -321,13 +321,13 @@ export function CategoryViews({
             <section className="rounded-2xl border border-amber-200/70 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#17181D]">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-yellow-500 text-xs font-extrabold text-[#111827]">
-                  FL
+                  {(siteSettings.siteName || 'S').trim().slice(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <p className="text-sm font-bold text-[#111827] dark:text-white">
-                    Friendly Learning
+                    {siteSettings.siteName || 'Support Team'}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">2 months ago</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Official Helpline</p>
                 </div>
               </div>
 
@@ -427,7 +427,8 @@ export function CategoryViews({
         {items.map((course, idx) => {
           const isEnrolled = enrolledIds.includes(course.id);
           const isFreeResource = category === 'free-classes';
-          const isPdf = course.category === 'suggestion-pdf';
+          const isPortraitPdf = course.category === 'suggestion-pdf';
+          const isPdf = isPdfProduct(course);
 
           const handleClick = () => {
             if (isFreeResource) {
@@ -448,7 +449,7 @@ export function CategoryViews({
                 <CourseThumbnail
                   item={course}
                   className={
-                    isPdf
+                    isPortraitPdf
                       ? 'aspect-[3/4] w-full rounded-xl shadow-sm'
                       : 'aspect-[16/9] w-full rounded-xl'
                   }
@@ -468,7 +469,7 @@ export function CategoryViews({
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        Enrolled
+                        {isPdf ? 'Purchased' : 'Enrolled'}
                       </span>
                     </>
                   )}
@@ -487,7 +488,9 @@ export function CategoryViews({
                     {isFreeResource
                       ? 'View More'
                       : isEnrolled
-                      ? 'Unlocked'
+                      ? isPdf
+                        ? 'PDF Ready'
+                        : 'Unlocked'
                       : course.priceINR > 0
                       ? formatPrice(course.priceINR)
                       : 'View More'}

@@ -18,6 +18,7 @@ import {
 import { COUPON_RULES } from '../data/catalog';
 import { lookupCouponByCode } from '../lib/firebase';
 import type { CouponRule, CourseItem, CourseModule, CurrencyCode } from '../types';
+import { isPdfProduct } from '../utils/courseType';
 import { CURRENCY_META, formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
 import { CourseThumbnail } from './CourseThumbnail';
@@ -130,9 +131,10 @@ export function CourseDetailView({
     );
   };
 
+  const descriptionParagraphs = course.fullDescription.filter((p) => p.trim().length > 0);
   const visibleLines = showFullDesc
-    ? course.fullDescription
-    : course.fullDescription.slice(0, 2);
+    ? descriptionParagraphs
+    : descriptionParagraphs.slice(0, 2);
 
   const triggerCheckout = () => {
     if (course.priceINR === 0 && course.whatsappUrl) {
@@ -147,7 +149,8 @@ export function CourseDetailView({
     });
   };
 
-  const isPdf = course.category === 'suggestion-pdf';
+  const isPortraitCover = course.category === 'suggestion-pdf';
+  const isPdf = isPdfProduct(course);
   const pdfLinks = parseGoogleDriveLinks(course.pdfUrl);
   const canDownloadPdf = Boolean(pdfLinks && (isEnrolled || course.priceINR === 0));
 
@@ -203,12 +206,12 @@ export function CourseDetailView({
         <div className="space-y-6 lg:col-span-7">
           <div
             className={
-              isPdf
+              isPortraitCover
                 ? 'flex items-center justify-center overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/80 via-white to-yellow-50/60 p-6 dark:border-[#2C2A22] dark:from-[#17181D] dark:via-[#141518] dark:to-[#1B1914]'
                 : 'overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]'
             }
           >
-            {isPdf ? (
+            {isPortraitCover ? (
               <CourseThumbnail
                 item={course}
                 className="aspect-[3/4] w-full max-w-[260px] rounded-xl shadow-xl ring-1 ring-amber-200/80 dark:ring-amber-500/20"
@@ -258,7 +261,11 @@ export function CourseDetailView({
               <div className="mt-4">
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <CheckCircle2 className="h-5 w-5 shrink-0" />
-                  {isPdf ? 'Purchased · Your PDF is ready to download' : 'Enrolled · All course content unlocked below'}
+                  {isPdf
+                    ? pdfLinks
+                      ? 'Purchased · Your PDF is ready to download below'
+                      : 'Purchased · PDF download link will appear here once added by admin'
+                    : 'Enrolled · All course content unlocked below'}
                 </div>
                 {renderPdfDownloadButtons()}
               </div>
@@ -270,7 +277,11 @@ export function CourseDetailView({
                 onClick={triggerCheckout}
                 className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold mt-4"
               >
-                {course.priceINR === 0 ? course.actionLabel || 'Access Free' : 'Buy Now'}
+                {course.priceINR === 0
+                  ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
+                  : isPdf
+                  ? 'Buy PDF'
+                  : 'Buy Now'}
               </button>
             )}
 
@@ -311,32 +322,34 @@ export function CourseDetailView({
             )}
           </div>
 
-          {/* Description */}
-          <section className="rounded-2xl border border-gray-200/80 bg-white p-5 dark:border-[#272A33] dark:bg-[#181A20]">
-            <h2 className="text-lg font-bold text-[#111827] dark:text-white">Description</h2>
-            <div className="font-bn mt-3 space-y-2.5 text-[14.5px] leading-relaxed text-gray-700 dark:text-gray-300">
-              {visibleLines.map((paragraph, idx) => (
-                <p key={idx}>{paragraph}</p>
-              ))}
-            </div>
-            {course.fullDescription.length > 2 && (
-              <button
-                type="button"
-                onClick={() => setShowFullDesc((v) => !v)}
-                className="mt-3 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-amber-700 hover:underline dark:text-amber-400"
-              >
-                {showFullDesc ? (
-                  <>
-                    Show less <ChevronUp className="h-4 w-4" />
-                  </>
-                ) : (
-                  <>
-                    Show more <ChevronDown className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            )}
-          </section>
+          {/* Description (hidden when empty) */}
+          {descriptionParagraphs.length > 0 && (
+            <section className="rounded-2xl border border-gray-200/80 bg-white p-5 dark:border-[#272A33] dark:bg-[#181A20]">
+              <h2 className="text-lg font-bold text-[#111827] dark:text-white">Description</h2>
+              <div className="font-bn mt-3 space-y-2.5 text-[14.5px] leading-relaxed text-gray-700 dark:text-gray-300">
+                {visibleLines.map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+              </div>
+              {descriptionParagraphs.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullDesc((v) => !v)}
+                  className="mt-3 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                >
+                  {showFullDesc ? (
+                    <>
+                      Show less <ChevronUp className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      Show more <ChevronDown className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              )}
+            </section>
+          )}
 
           {/* Content / Modules */}
           {course.modules.length > 0 && (
@@ -448,7 +461,11 @@ export function CourseDetailView({
               <div className="mt-5">
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <CheckCircle2 className="h-5 w-5 shrink-0" />
-                  {isPdf ? 'Purchased · Ready to download' : 'Enrolled · All course content unlocked'}
+                  {isPdf
+                    ? pdfLinks
+                      ? 'Purchased · Your PDF is ready to download below'
+                      : 'Purchased · PDF download link will appear here once added by admin'
+                    : 'Enrolled · All course content unlocked'}
                 </div>
                 {renderPdfDownloadButtons()}
               </div>
@@ -460,7 +477,11 @@ export function CourseDetailView({
                 onClick={triggerCheckout}
                 className="btn-yellow mt-5 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold"
               >
-                {course.priceINR === 0 ? course.actionLabel || 'Access Free' : 'Buy Now'}
+                {course.priceINR === 0
+                  ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
+                  : isPdf
+                  ? 'Buy PDF'
+                  : 'Buy Now'}
               </button>
             )}
 
@@ -534,7 +555,7 @@ export function CourseDetailView({
               onClick={triggerCheckout}
               className="btn-yellow h-11 cursor-pointer rounded-xl px-6 text-sm font-bold"
             >
-              Buy Now
+              {isPdf ? 'Buy PDF' : 'Buy Now'}
             </button>
           </div>
         )

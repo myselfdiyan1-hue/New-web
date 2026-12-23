@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { BROWSE_CATEGORIES, COURSE_CATALOG, INITIAL_TESTIMONIALS } from './data/catalog';
 import {
   addTestimonialCloud,
   auth,
@@ -12,6 +11,7 @@ import {
   fetchTabs,
   fetchTestimonials,
   fetchUserEnrollments,
+  isAdminUser,
   saveUserEnrollment,
   signInWithGoogle,
   signOutFirebase,
@@ -30,6 +30,7 @@ import type {
   Testimonial,
   UserSession,
 } from './types';
+import { isPdfProduct } from './utils/courseType';
 import { AdminView } from './components/AdminView';
 import { CategoryViews } from './components/CategoryViews';
 import { CourseDetailView } from './components/CourseDetailView';
@@ -83,14 +84,14 @@ export default function App() {
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
   const [previousCategory, setPreviousCategory] = useState<CategoryId>('home');
 
-  const [courses, setCourses] = useState<CourseItem[]>(COURSE_CATALOG);
-  const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>(BROWSE_CATEGORIES);
+  const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [homeTabs, setHomeTabs] = useState<BrowseCategory[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [paymentSettings, setPaymentSettings] =
     useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
-  const [testimonials, setTestimonials] = useState<Testimonial[]>(() =>
-    readJsonStorage<Testimonial[]>('fl_testimonials', INITIAL_TESTIMONIALS)
-  );
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [customDisplayName, setCustomDisplayName] = useState<string | null>(null);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -129,43 +130,59 @@ export default function App() {
         uid: firebaseUser.uid,
         email: firebaseUser.email || undefined,
         identifier: firebaseUser.email || firebaseUser.uid,
-        name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Student',
+        name:
+          customDisplayName?.trim() ||
+          firebaseUser.displayName ||
+          firebaseUser.email?.split('@')[0] ||
+          'Student',
+        photoUrl: firebaseUser.photoURL || undefined,
+        role: isAdminUser(firebaseUser) ? 'admin' : 'student',
         joinedAt: 'Google Account',
       };
     }
     return localUser;
-  }, [firebaseUser, localUser]);
+  }, [firebaseUser, localUser, customDisplayName]);
 
   const refreshCloudCatalog = useCallback(async () => {
-    const results = await Promise.allSettled([
-      fetchCourses(),
-      fetchTabs(),
-      fetchTestimonials(),
-      fetchSiteSettings(),
-      fetchPaymentSettings(),
-    ]);
-    if (results[0].status === 'fulfilled' && results[0].value && results[0].value.length > 0) {
-      setCourses(results[0].value);
-    }
-    if (results[1].status === 'fulfilled' && results[1].value && results[1].value.length > 0) {
-      setHomeTabs(results[1].value);
-    }
-    if (results[2].status === 'fulfilled' && results[2].value && results[2].value.length > 0) {
-      setTestimonials(results[2].value);
-    }
-    if (results[3].status === 'fulfilled' && results[3].value) {
-      setSiteSettings(results[3].value);
-    }
-    if (results[4].status === 'fulfilled' && results[4].value) {
-      setPaymentSettings(results[4].value);
+    try {
+      const results = await Promise.allSettled([
+        fetchCourses(),
+        fetchTabs(),
+        fetchTestimonials(),
+        fetchSiteSettings(),
+        fetchPaymentSettings(),
+      ]);
+      if (results[0].status === 'fulfilled' && Array.isArray(results[0].value)) {
+        setCourses(results[0].value);
+      }
+      if (results[1].status === 'fulfilled' && Array.isArray(results[1].value)) {
+        setHomeTabs(results[1].value);
+      }
+      if (results[2].status === 'fulfilled' && Array.isArray(results[2].value)) {
+        setTestimonials(results[2].value);
+      }
+      if (results[3].status === 'fulfilled' && results[3].value) {
+        setSiteSettings(results[3].value);
+      }
+      if (results[4].status === 'fulfilled' && results[4].value) {
+        setPaymentSettings(results[4].value);
+      }
+    } finally {
+      setLoadingCatalog(false);
     }
   }, []);
 
   useEffect(() => {
+    try {
+      localStorage.removeItem('fl_testimonials');
+    } catch {
+      // ignore storage errors
+    }
     testConnection();
     refreshCloudCatalog();
     const unsub = onAuthStateChanged(auth, async (u) => {
       setFirebaseUser(u);
+      setCustomDisplayName(null);
       setAuthReady(true);
       if (u) {
         let count = 0;
@@ -213,8 +230,10 @@ export default function App() {
   }, [isDark]);
 
   useEffect(() => {
-    const brand = siteSettings.siteName?.trim() || 'Friendly Learning';
-    document.title = `${brand} — Courses, Suggestions & Mock Tests`;
+    const brand = siteSettings.siteName?.trim();
+    if (brand) {
+      document.title = `${brand} — Courses, Sample Papers & PDFs`;
+    }
   }, [siteSettings.siteName]);
 
   useEffect(() => {
@@ -284,13 +303,31 @@ export default function App() {
 
   const handleGoogleLogin = async () => {
     const u = await signInWithGoogle();
-    showToast(`Welcome, ${u.displayName || u.email || 'Admin'}!`);
+    showToast(`Welcome, ${u.displayName || u.email || 'Student'}!`);
+  };
+
+  const handleProfileUpdated = (newName: string) => {
+    const clean = newName.trim();
+    if (!clean) return;
+    if (firebaseUser) {
+      setCustomDisplayName(clean);
+    } else if (localUser) {
+      const updated = { ...localUser, name: clean };
+      setLocalUser(updated);
+      try {
+        localStorage.setItem('fl_user', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Profile name updated!');
   };
 
   const handleLogout = async () => {
     if (firebaseUser) {
       await signOutFirebase();
     }
+    setCustomDisplayName(null);
     setLocalUser(null);
     try {
       localStorage.removeItem('fl_user');
@@ -301,6 +338,7 @@ export default function App() {
   };
 
   const handleEnroll = async (courseId: string) => {
+    const matchedCourse = courses.find((c) => c.id === courseId);
     setEnrolledIds((prev) => {
       if (prev.includes(courseId)) return prev;
       const updated = [...prev, courseId];
@@ -318,7 +356,11 @@ export default function App() {
         // ignore if starter course not seeded yet in Firestore
       }
     }
-    showToast('Course unlocked! All modules are now open.');
+    showToast(
+      matchedCourse && isPdfProduct(matchedCourse)
+        ? 'PDF purchased! Ready to download.'
+        : 'Course unlocked! All modules are now open.'
+    );
   };
 
   const handleAddReview = async (review: Testimonial) => {
@@ -338,18 +380,10 @@ export default function App() {
         showToast('Review published live!');
         return;
       } catch {
-        // fall back to local preview save
+        // fall back to local session feedback
       }
     }
-    setTestimonials((prev) => {
-      const updated = [review, ...prev];
-      try {
-        localStorage.setItem('fl_testimonials', JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
-      return updated;
-    });
+    setTestimonials((prev) => [review, ...prev]);
     showToast('Thank you for your review!');
   };
 
@@ -386,6 +420,49 @@ export default function App() {
           </div>
         )}
       </>
+    );
+  }
+
+  if (loadingCatalog) {
+    return (
+      <div className="flex min-h-screen flex-col bg-[#FFFDF5] text-[#111827] dark:bg-[#0E0F12] dark:text-[#F3F4F6]">
+        <div className="sticky top-0 z-30 border-b border-amber-200/60 bg-white/90 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/90">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:h-16 sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 animate-pulse rounded-lg bg-amber-200/70 dark:bg-[#25231C]" />
+              <div className="h-4 w-28 animate-pulse rounded-md bg-amber-200/60 dark:bg-[#25231C]" />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="h-10 w-10 animate-pulse rounded-xl bg-amber-100 dark:bg-[#25231C]" />
+              <div className="h-10 w-10 animate-pulse rounded-xl bg-amber-200/70 dark:bg-[#25231C]" />
+            </div>
+          </div>
+        </div>
+        <main className="mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 pt-6 sm:px-6 sm:pt-8">
+          <div className="space-y-4">
+            <div className="h-7 w-28 animate-pulse rounded-lg bg-amber-200/60 dark:bg-[#20222A]" />
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-[68px] animate-pulse rounded-2xl border border-amber-200/40 bg-white dark:border-[#2C2A22] dark:bg-[#17181D] sm:h-[74px]"
+                />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-4">
+            <div className="h-7 w-32 animate-pulse rounded-lg bg-amber-200/60 dark:bg-[#20222A]" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1].map((i) => (
+                <div
+                  key={i}
+                  className="h-72 animate-pulse rounded-2xl border border-amber-200/40 bg-white dark:border-[#2C2A22] dark:bg-[#17181D]"
+                />
+              ))}
+            </div>
+          </div>
+        </main>
+      </div>
     );
   }
 
@@ -472,14 +549,27 @@ export default function App() {
       <AuthModal
         open={authOpen}
         user={activeUser}
+        siteName={siteSettings.siteName}
+        courses={courses}
+        enrolledIds={enrolledIds}
         onClose={() => setAuthOpen(false)}
         onLogin={handleLocalLogin}
         onGoogleLogin={handleGoogleLogin}
         onLogout={handleLogout}
+        onSelectCourse={(course) => {
+          setAuthOpen(false);
+          handleSelectCourse(course);
+        }}
+        onOpenAdmin={() => {
+          setAuthOpen(false);
+          openAdminRoute();
+        }}
+        onProfileUpdated={handleProfileUpdated}
       />
 
       <ReviewModal
         open={reviewOpen}
+        siteName={siteSettings.siteName}
         defaultName={activeUser?.name || ''}
         onClose={() => setReviewOpen(false)}
         onSubmit={handleAddReview}

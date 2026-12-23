@@ -245,12 +245,26 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     } | null = null;
 
     for (const uid of recentUids) {
-      const msg = await client.fetchOne(uid, { source: true, internalDate: true }, { uid: true });
+      const msg = await client.fetchOne(
+        String(uid),
+        { source: true, internalDate: true },
+        { uid: true }
+      );
       if (!msg || !msg.source) continue;
 
       const parsed = await simpleParser(msg.source);
       const subject = parsed.subject || '';
-      const textBody = parsed.text || '';
+      const plainText = parsed.text || '';
+      const htmlText =
+        typeof parsed.html === 'string'
+          ? parsed.html
+              .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+              .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/&nbsp;|&#160;/gi, ' ')
+              .replace(/\s+/g, ' ')
+          : '';
+      const textBody = plainText.length >= 20 ? `${plainText}\n${htmlText}` : htmlText || plainText;
       const combined = `${subject}\n${textBody}`;
       const combinedUpper = combined.toUpperCase();
 
@@ -376,14 +390,51 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       }),
     };
   } catch (err) {
-    console.error('Payment verification error:', err instanceof Error ? err.message : 'Unknown');
+    const e = err as {
+      message?: unknown;
+      responseText?: unknown;
+      responseStatus?: unknown;
+      executedCommand?: unknown;
+      code?: unknown;
+    } | null;
+    const rawMsg = err instanceof Error ? err.message : String(err || 'Unknown');
+    const respText = typeof e?.responseText === 'string' ? e.responseText.trim() : '';
+    const respStatus = typeof e?.responseStatus === 'string' ? e.responseStatus.trim() : '';
+    const execCmd = typeof e?.executedCommand === 'string' ? e.executedCommand.trim() : '';
+    const errCode = typeof e?.code === 'string' ? e.code.trim() : '';
+    const diag = `${rawMsg} ${respText} ${errCode}`.toLowerCase();
+    console.error('Payment verification error:', rawMsg, errCode, respStatus, execCmd, respText);
+
+    let friendlyMessage =
+      'Could not check Gmail inbox right now. Try entering UTR manually or submit for admin approval.';
+    if (
+      diag.includes('authenticationfailed') ||
+      diag.includes('invalid credentials') ||
+      diag.includes('application-specific password') ||
+      diag.includes('noauth') ||
+      errCode === 'EAUTH'
+    ) {
+      friendlyMessage =
+        'Gmail login failed — verify GMAIL_USER and 16-letter GMAIL_APP_PASSWORD (no spaces) in Netlify.';
+    } else if (diag.includes('imap') && (diag.includes('disabled') || diag.includes('not enabled'))) {
+      friendlyMessage =
+        'IMAP is disabled on this Gmail account — turn on IMAP in Gmail Settings → Forwarding and POP/IMAP.';
+    } else if (respText) {
+      const safeDetail = respText
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+        .slice(0, 120);
+      friendlyMessage = `Gmail rejected request (${safeDetail}).`;
+    } else if (errCode) {
+      friendlyMessage = `Gmail check error (${errCode}). Check Netlify Function logs.`;
+    }
+
     return {
       statusCode: 200,
       headers,
       body: JSON.stringify({
         status: 'error',
-        message:
-          'Could not check Gmail inbox right now. Try entering UTR manually or submit for admin approval.',
+        errorCode: errCode || (diag.includes('authenticationfailed') ? 'EAUTH' : 'IMAP_ERROR'),
+        message: friendlyMessage,
       }),
     };
   } finally {

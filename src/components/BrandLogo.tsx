@@ -8,7 +8,7 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({
-  siteName = 'Friendly Learning',
+  siteName = '',
   logoUrl = '',
   compact = false,
   onClick,
@@ -19,8 +19,8 @@ export function BrandLogo({
     setImgError(false);
   }, [logoUrl]);
 
-  const trimmedName = siteName.trim() || 'Friendly Learning';
-  const words = trimmedName.split(/\s+/);
+  const trimmedName = siteName.trim();
+  const words = trimmedName ? trimmedName.split(/\s+/) : [];
   const firstPart = words.length > 1 ? words.slice(0, -1).join(' ') : trimmedName;
   const lastPart = words.length > 1 ? words[words.length - 1] : '';
 

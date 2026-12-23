@@ -176,16 +176,14 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  siteName: 'Friendly Learning',
+  siteName: '',
   logoUrl: '',
   aboutImageUrl: '',
-  aboutText:
-    "India's premier student-focused learning space established with the sole aim to initiate, enable, and empower learners from Class 8 to 12 to master English grammar, writing skills, and exam confidence with clarity and consistency.",
-  whatsappGroupUrl:
-    'https://wa.me/916295716501?text=Hello%20Friendly%20Learning%2C%20please%20add%20me%20to%20the%20official%20WhatsApp%20group.',
+  aboutText: '',
+  whatsappGroupUrl: '',
   helplinePrimary: '6295716501',
-  helplineSecondary: '9547448203',
-  helplineTertiary: '8918351626',
+  helplineSecondary: '',
+  helplineTertiary: '',
 };
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -626,22 +624,14 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
     if (!snap.exists()) return null;
     const data = snap.data();
     return {
-      siteName: String(data.siteName || DEFAULT_SITE_SETTINGS.siteName),
+      siteName: String(data.siteName || ''),
       logoUrl: String(data.logoUrl || ''),
       aboutImageUrl: String(data.aboutImageUrl || ''),
-      aboutText: String(data.aboutText || DEFAULT_SITE_SETTINGS.aboutText),
-      whatsappGroupUrl: String(
-        data.whatsappGroupUrl || DEFAULT_SITE_SETTINGS.whatsappGroupUrl
-      ),
-      helplinePrimary: String(
-        data.helplinePrimary || DEFAULT_SITE_SETTINGS.helplinePrimary
-      ),
-      helplineSecondary: String(
-        data.helplineSecondary || DEFAULT_SITE_SETTINGS.helplineSecondary
-      ),
-      helplineTertiary: String(
-        data.helplineTertiary || DEFAULT_SITE_SETTINGS.helplineTertiary
-      ),
+      aboutText: typeof data.aboutText === 'string' ? data.aboutText : '',
+      whatsappGroupUrl: String(data.whatsappGroupUrl || ''),
+      helplinePrimary: String(data.helplinePrimary || DEFAULT_SITE_SETTINGS.helplinePrimary),
+      helplineSecondary: String(data.helplineSecondary || ''),
+      helplineTertiary: String(data.helplineTertiary || ''),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -655,12 +645,9 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
     if (cleanPrimary.length < 6) {
       throw new Error('Helpline 1 must be at least 6 digits.');
     }
-    const cleanAbout = settings.aboutText.trim().slice(0, 600);
-    if (!cleanAbout) {
-      throw new Error('About Us description cannot be empty.');
-    }
+    const cleanAbout = (settings.aboutText || '').trim().slice(0, 600);
     await setDoc(doc(db, 'settings', 'site'), {
-      siteName: (settings.siteName || DEFAULT_SITE_SETTINGS.siteName).trim().slice(0, 60),
+      siteName: (settings.siteName || 'Website').trim().slice(0, 60),
       logoUrl: sanitizeImageUrl(settings.logoUrl, 140000),
       aboutImageUrl: sanitizeImageUrl(settings.aboutImageUrl, 220000),
       aboutText: cleanAbout,
@@ -993,6 +980,69 @@ export async function fetchAllUsersAdmin(): Promise<UserProfile[]> {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateOwnUserName(uid: string, name: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName) throw new Error('Name cannot be empty.');
+    await updateDoc(doc(db, 'users', uid), {
+      name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserAdmin(
+  uid: string,
+  updates: { name: string; role: 'student' | 'admin'; enrolledCount?: number }
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const cleanName = updates.name.trim().slice(0, 80) || 'Student';
+    const payload: Record<string, unknown> = {
+      name: cleanName,
+      role: updates.role === 'admin' ? 'admin' : 'student',
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof updates.enrolledCount === 'number') {
+      payload.enrolledCount = Math.max(0, Math.min(1000, Math.round(updates.enrolledCount)));
+    }
+    await updateDoc(doc(db, 'users', uid), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserProfileAdmin(uid: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchUserEnrollmentsAdmin(uid: string): Promise<string[]> {
+  const path = `users/${uid}/enrollments`;
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(100)));
+    return snap.docs.map((d) => d.id);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function removeUserEnrollmentAdmin(uid: string, courseId: string): Promise<void> {
+  const path = `users/${uid}/enrollments/${courseId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'enrollments', courseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

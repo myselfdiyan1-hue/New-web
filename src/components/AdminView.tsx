@@ -43,6 +43,7 @@ import {
   deleteOrderAdmin,
   deleteTabAdmin,
   deleteTestimonialAdmin,
+  deleteUserProfileAdmin,
   fetchAdminPaymentSecrets,
   fetchAllCouponsAdmin,
   fetchAllOrdersAdmin,
@@ -52,21 +53,25 @@ import {
   fetchSiteSettings,
   fetchTabs,
   fetchTestimonials,
+  fetchUserEnrollmentsAdmin,
   formatReadableError,
   isAdminEmailMatch,
   isAdminUser,
   rejectOrderAdmin,
+  removeUserEnrollmentAdmin,
   saveAdminPaymentSecrets,
   saveCouponAdmin,
   saveCourseAdmin,
   savePaymentSettingsAdmin,
   saveSiteSettingsAdmin,
   saveTabAdmin,
+  saveUserEnrollment,
   seedDefaultTabsAdmin,
   seedStarterCatalogAdmin,
   sendAdminVerificationEmail,
   signInWithGoogle,
   signOutFirebase,
+  updateUserAdmin,
 } from '../lib/firebase';
 import type {
   AdminPaymentSecrets,
@@ -87,6 +92,7 @@ import type {
 import { BrandLogo } from './BrandLogo';
 import { ImageUploadField } from './ImageUploadField';
 import { QR_STYLE_OPTIONS, QR_THEMES, StyledQrCode } from './StyledQrCode';
+import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
 
@@ -168,6 +174,15 @@ export function AdminView({
   const [orderBusyId, setOrderBusyId] = useState<string | null>(null);
   const [previewScreenshot, setPreviewScreenshot] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [userNameDraft, setUserNameDraft] = useState('');
+  const [userRoleDraft, setUserRoleDraft] = useState<'student' | 'admin'>('student');
+  const [userEnrolledIds, setUserEnrolledIds] = useState<string[]>([]);
+  const [loadingUserEnrollments, setLoadingUserEnrollments] = useState(false);
+  const [grantCourseId, setGrantCourseId] = useState('');
+  const [savingUser, setSavingUser] = useState(false);
+  const [userBusy, setUserBusy] = useState(false);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
 
   // Course / PDF editor modal state
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
@@ -674,6 +689,118 @@ export function AdminView({
       setErrorMsg(formatReadableError(err, 'Failed to delete order.'));
     } finally {
       setOrderBusyId(null);
+    }
+  };
+
+  /* ---------- USER MANAGEMENT ---------- */
+
+  const openEditUserModal = async (u: UserProfile) => {
+    setEditingUser(u);
+    setUserNameDraft(u.name);
+    setUserRoleDraft(u.role);
+    setGrantCourseId('');
+    setConfirmDeleteUser(false);
+    setUserEnrolledIds([]);
+    setLoadingUserEnrollments(true);
+    try {
+      const ids = await fetchUserEnrollmentsAdmin(u.uid);
+      setUserEnrolledIds(ids);
+    } catch {
+      setUserEnrolledIds([]);
+    } finally {
+      setLoadingUserEnrollments(false);
+    }
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setSavingUser(true);
+    setErrorMsg(null);
+    try {
+      await updateUserAdmin(editingUser.uid, {
+        name: userNameDraft.trim() || editingUser.name,
+        role: userRoleDraft,
+        enrolledCount: userEnrolledIds.length,
+      });
+      await loadAdminData();
+      onNotify(`Updated user ${userNameDraft.trim() || editingUser.name}`);
+      setEditingUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: userNameDraft.trim() || prev.name,
+              role: userRoleDraft,
+              enrolledCount: userEnrolledIds.length,
+            }
+          : null
+      );
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to update user.'));
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleGrantCourse = async () => {
+    if (!editingUser || !grantCourseId) return;
+    setUserBusy(true);
+    setErrorMsg(null);
+    try {
+      await saveUserEnrollment(editingUser.uid, grantCourseId);
+      const next = Array.from(new Set([...userEnrolledIds, grantCourseId]));
+      setUserEnrolledIds(next);
+      await updateUserAdmin(editingUser.uid, {
+        name: userNameDraft.trim() || editingUser.name,
+        role: userRoleDraft,
+        enrolledCount: next.length,
+      });
+      setGrantCourseId('');
+      await loadAdminData();
+      onNotify('Access granted to user!');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to grant access.'));
+    } finally {
+      setUserBusy(false);
+    }
+  };
+
+  const handleRevokeCourse = async (courseId: string) => {
+    if (!editingUser) return;
+    setUserBusy(true);
+    setErrorMsg(null);
+    try {
+      await removeUserEnrollmentAdmin(editingUser.uid, courseId);
+      const next = userEnrolledIds.filter((id) => id !== courseId);
+      setUserEnrolledIds(next);
+      await updateUserAdmin(editingUser.uid, {
+        name: userNameDraft.trim() || editingUser.name,
+        role: userRoleDraft,
+        enrolledCount: next.length,
+      });
+      await loadAdminData();
+      onNotify('Access revoked');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to revoke access.'));
+    } finally {
+      setUserBusy(false);
+    }
+  };
+
+  const handleDeleteUserProfile = async () => {
+    if (!editingUser) return;
+    setUserBusy(true);
+    setErrorMsg(null);
+    try {
+      await deleteUserProfileAdmin(editingUser.uid);
+      setEditingUser(null);
+      setConfirmDeleteUser(false);
+      await loadAdminData();
+      onNotify('User profile deleted');
+    } catch (err) {
+      setErrorMsg(formatReadableError(err, 'Failed to delete user profile.'));
+    } finally {
+      setUserBusy(false);
     }
   };
 
@@ -1629,12 +1756,20 @@ export function AdminView({
                           </p>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500 dark:text-gray-400">
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">
                           {u.enrolledCount} unlocked
                         </span>
                         <span>Joined: {u.joinedAtLabel}</span>
                         <span>Last login: {u.lastLoginLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() => openEditUserModal(u)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          View / Edit
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1830,16 +1965,19 @@ export function AdminView({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                About Us Description
+                About Us Description (optional)
               </label>
               <textarea
                 rows={4}
-                required
                 maxLength={600}
                 value={settings.aboutText}
                 onChange={(e) => setSettings({ ...settings, aboutText: e.target.value })}
+                placeholder="Write about your institute/website here — leave blank to hide the About Us section on the homepage."
                 className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
               />
+              <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                Optional — if left empty (and no About cover photo is uploaded), the About Us box stays hidden on the homepage.
+              </p>
             </div>
 
             <div>
@@ -2355,6 +2493,260 @@ export function AdminView({
               alt="Payment screenshot"
               className="max-h-[82vh] w-auto rounded-2xl object-contain"
             />
+          </div>
+        </div>
+      )}
+      {/* User View / Edit & Access Management Modal */}
+      {editingUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit user"
+        >
+          <button
+            type="button"
+            onClick={() => setEditingUser(null)}
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
+            aria-label="Close"
+          />
+          <div className="animate-sheet-up relative z-10 max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-[#272A33]">
+              <h2 className="text-lg font-extrabold text-[#111827] dark:text-white">
+                User Details &amp; Access
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                aria-label="Close"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-5">
+              {/* Profile Metadata */}
+              <div className="flex items-center gap-3.5 rounded-2xl border border-amber-200/70 bg-amber-50/40 p-3.5 dark:border-[#2C2A22] dark:bg-[#141518]">
+                {editingUser.photoUrl ? (
+                  <img
+                    src={editingUser.photoUrl}
+                    alt={editingUser.name}
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-12 shrink-0 rounded-full border border-amber-200 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-200 text-base font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">
+                    {(editingUser.name || 'S')[0].toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="truncate font-bold text-[#111827] dark:text-white">
+                    {editingUser.email || 'No email'}
+                  </p>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">
+                    UID: {editingUser.uid}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Joined: {editingUser.joinedAtLabel} · Last login: {editingUser.lastLoginLabel}
+                  </p>
+                </div>
+              </div>
+
+              {/* Edit Name & Role */}
+              <form onSubmit={handleSaveUser} className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Display Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={userNameDraft}
+                      onChange={(e) => setUserNameDraft(e.target.value)}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Role
+                    </label>
+                    <select
+                      value={userRoleDraft}
+                      onChange={(e) => setUserRoleDraft(e.target.value as 'student' | 'admin')}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    >
+                      <option value="student">Student</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="btn-yellow inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-5 text-xs font-bold disabled:opacity-60"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {savingUser ? 'Saving…' : 'Save User Changes'}
+                </button>
+              </form>
+
+              {/* Grant / Revoke Unlocked Courses & PDFs */}
+              <div className="border-t border-gray-100 pt-4 dark:border-[#272A33]">
+                <h3 className="text-sm font-bold text-[#111827] dark:text-white">
+                  Unlocked PDFs &amp; Courses ({userEnrolledIds.length})
+                </h3>
+
+                <div className="mt-2.5 flex gap-2">
+                  <select
+                    value={grantCourseId}
+                    onChange={(e) => setGrantCourseId(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  >
+                    <option value="">Select PDF or course to unlock…</option>
+                    {courses
+                      .filter((c) => !userEnrolledIds.includes(c.id))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {isPdfProduct(c) ? '[PDF] ' : '[Course] '}
+                          {c.title}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!grantCourseId || userBusy}
+                    onClick={handleGrantCourse}
+                    className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    Grant
+                  </button>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {loadingUserEnrollments ? (
+                    <p className="text-xs text-gray-500">Loading unlocked items…</p>
+                  ) : userEnrolledIds.length === 0 ? (
+                    <p className="rounded-xl bg-gray-50 px-3 py-3 text-center text-xs text-gray-500 dark:bg-[#141518] dark:text-gray-400">
+                      No unlocked PDFs or courses yet.
+                    </p>
+                  ) : (
+                    userEnrolledIds.map((cid) => {
+                      const matched = courses.find((c) => c.id === cid);
+                      const isPdf = matched ? isPdfProduct(matched) : false;
+                      return (
+                        <div
+                          key={cid}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-gray-50/70 px-3 py-2 text-xs dark:border-[#272A33] dark:bg-[#141518]"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#111827] dark:text-white">
+                              {matched ? matched.title : cid}
+                            </p>
+                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                              {isPdf ? 'Purchased PDF' : 'Enrolled'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={userBusy}
+                            onClick={() => handleRevokeCourse(cid)}
+                            className="shrink-0 cursor-pointer rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:text-red-400"
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Matching Orders */}
+              {(() => {
+                const userOrders = orders.filter((o) => o.userId === editingUser.uid);
+                return (
+                  <div className="border-t border-gray-100 pt-4 dark:border-[#272A33]">
+                    <h3 className="text-sm font-bold text-[#111827] dark:text-white">
+                      Payment Orders ({userOrders.length})
+                    </h3>
+                    {userOrders.length === 0 ? (
+                      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                        No payment orders from this user yet.
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-2">
+                        {userOrders.map((ord) => (
+                          <div
+                            key={ord.id}
+                            className="rounded-xl border border-gray-200/80 bg-white px-3 py-2 text-xs dark:border-[#272A33] dark:bg-[#141518]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-semibold text-[#111827] dark:text-white">
+                                {ord.courseTitle}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  ord.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                    : ord.status === 'rejected'
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                }`}
+                              >
+                                {ord.status}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                              ₹{ord.amountINR} · UTR: {ord.utr} · {ord.createdAtLabel}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Delete User Profile */}
+              <div className="border-t border-gray-100 pt-4 dark:border-[#272A33]">
+                {confirmDeleteUser ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-500/30 dark:bg-red-500/10">
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-300">
+                      Remove this user profile permanently?
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteUser(false)}
+                        className="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 dark:border-[#343846] dark:bg-[#1E2028] dark:text-gray-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={userBusy}
+                        onClick={handleDeleteUserProfile}
+                        className="cursor-pointer rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {userBusy ? 'Deleting…' : 'Confirm Delete'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteUser(true)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 px-4 py-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete User Profile
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

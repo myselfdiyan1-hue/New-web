@@ -11,7 +11,10 @@ import {
   ExternalLink,
   Loader2,
   Lock,
+  LogOut,
   MessageCircle,
+  Package,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Star,
@@ -24,16 +27,19 @@ import {
   DEFAULT_PAYMENT_SETTINGS,
   fetchUserOrders,
   formatReadableError,
+  updateOwnUserName,
 } from '../lib/firebase';
 import type {
   CourseItem,
   CurrencyCode,
   LegalDocKey,
   MockTestItem,
+  PaymentOrder,
   PaymentSettings,
   Testimonial,
   UserSession,
 } from '../types';
+import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
 import { ImageUploadField } from './ImageUploadField';
@@ -44,19 +50,31 @@ import { StyledQrCode } from './StyledQrCode';
 interface AuthModalProps {
   open: boolean;
   user: UserSession | null;
+  siteName?: string;
+  courses?: CourseItem[];
+  enrolledIds?: string[];
   onClose: () => void;
   onLogin: (session: UserSession) => void;
   onGoogleLogin?: () => Promise<void>;
   onLogout: () => void;
+  onSelectCourse?: (course: CourseItem) => void;
+  onOpenAdmin?: () => void;
+  onProfileUpdated?: (name: string) => void;
 }
 
 export function AuthModal({
   open,
   user,
+  siteName = '',
+  courses = [],
+  enrolledIds = [],
   onClose,
   onLogin,
   onGoogleLogin,
   onLogout,
+  onSelectCourse,
+  onOpenAdmin,
+  onProfileUpdated,
 }: AuthModalProps) {
   const [identifier, setIdentifier] = useState('');
   const [name, setName] = useState('');
@@ -64,12 +82,77 @@ export function AuthModal({
   const [error, setError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  // Signed-in profile state
+  const [profileTab, setProfileTab] = useState<'library' | 'orders'>('library');
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [myOrders, setMyOrders] = useState<PaymentOrder[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+
+  useEffect(() => {
+    if (!open || !user) return;
+    setNameDraft(user.name || '');
+    setEditingName(false);
+    setProfileMsg(null);
+    if (!user.uid) {
+      setMyOrders([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingOrders(true);
+    fetchUserOrders(user.uid)
+      .then((list) => {
+        if (!cancelled) setMyOrders(list);
+      })
+      .catch(() => {
+        if (!cancelled) setMyOrders([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOrders(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, user?.uid, user?.name]);
+
+  const purchasedItems = useMemo(
+    () => courses.filter((c) => enrolledIds.includes(c.id)),
+    [courses, enrolledIds]
+  );
+
   if (!open) return null;
 
   const resetAndClose = () => {
     setStep('identifier');
     setError(null);
+    setEditingName(false);
+    setProfileMsg(null);
     onClose();
+  };
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = nameDraft.trim();
+    if (!cleaned) {
+      setProfileMsg('Name cannot be empty.');
+      return;
+    }
+    setSavingName(true);
+    setProfileMsg(null);
+    try {
+      if (user?.uid) {
+        await updateOwnUserName(user.uid, cleaned);
+      }
+      onProfileUpdated?.(cleaned);
+      setEditingName(false);
+      setProfileMsg('Name saved!');
+    } catch (err) {
+      setProfileMsg(formatReadableError(err, 'Could not update name.'));
+    } finally {
+      setSavingName(false);
+    }
   };
 
   const handleNext = (e: React.FormEvent) => {
@@ -111,44 +194,295 @@ export function AuthModal({
     onClose();
   };
 
+  const displayBrand = siteName.trim() || 'our learning portal';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Sign in">
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Account">
       <button
         type="button"
         onClick={resetAndClose}
-        aria-label="Close sign in dialog"
+        aria-label="Close account dialog"
         className="animate-fade-in fixed inset-0 bg-black/50 backdrop-blur-[2px]"
       />
 
-      <div className="animate-sheet-up relative z-10 w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl">
+      <div className="animate-sheet-up relative z-10 flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl dark:bg-[#181A20] sm:rounded-3xl">
         <button
           type="button"
           onClick={resetAndClose}
           aria-label="Close"
-          className="absolute right-4 top-4 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-[#242731] dark:text-gray-300"
+          className="absolute right-4 top-4 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-[#242731] dark:text-gray-300"
         >
           <X className="h-4 w-4" />
         </button>
 
         {user ? (
-          <div>
-            <h2 className="text-2xl font-extrabold text-[#111827] dark:text-white">
-              Your Account
+          <div className="flex max-h-[90vh] flex-col overflow-y-auto p-6">
+            <h2 className="pr-10 text-xl font-extrabold text-[#111827] dark:text-white">
+              My Profile
             </h2>
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              Signed in as <span className="font-semibold text-[#111827] dark:text-white">{user.name}</span>
-            </p>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{user.identifier}</p>
-            <button
-              type="button"
-              onClick={() => {
-                onLogout();
-                resetAndClose();
-              }}
-              className="mt-6 h-12 w-full cursor-pointer rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700"
-            >
-              Sign out
-            </button>
+
+            {/* User Header Card */}
+            <div className="mt-4 rounded-2xl border border-amber-200/80 bg-amber-50/50 p-4 dark:border-[#2C2A22] dark:bg-[#141518]">
+              <div className="flex items-start gap-3.5">
+                {user.photoUrl ? (
+                  <img
+                    src={user.photoUrl}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-14 shrink-0 rounded-full border-2 border-amber-300 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-yellow-500 text-xl font-extrabold text-[#111827]">
+                    {(user.name || 'S').slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  {editingName ? (
+                    <form onSubmit={handleSaveName} className="space-y-2">
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={80}
+                        value={nameDraft}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-[#111827] focus:border-amber-500 focus:outline-none dark:border-[#3A3528] dark:bg-[#1E2028] dark:text-white"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingName}
+                          className="btn-yellow cursor-pointer rounded-lg px-3 py-1 text-xs font-bold disabled:opacity-60"
+                        >
+                          {savingName ? 'Saving…' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingName(false);
+                            setNameDraft(user.name);
+                          }}
+                          className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-600 dark:border-[#343846] dark:text-gray-300"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-base font-extrabold text-[#111827] dark:text-white">
+                        {user.name}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEditingName(true)}
+                        aria-label="Edit display name"
+                        className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-500/20"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <p className="mt-0.5 truncate text-xs text-gray-600 dark:text-gray-400">
+                    {user.email || user.identifier}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span
+                      className={`rounded-md px-2 py-0.5 font-bold uppercase ${
+                        user.role === 'admin'
+                          ? 'bg-amber-200 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200'
+                          : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-[#23252E] dark:text-gray-300 dark:ring-[#343846]'
+                      }`}
+                    >
+                      {user.role === 'admin' ? 'Admin' : 'Student'}
+                    </span>
+                    <span className="text-gray-500 dark:text-gray-400">
+                      {user.joinedAt}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {profileMsg && (
+                <p className="mt-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  {profileMsg}
+                </p>
+              )}
+            </div>
+
+            {/* Quick Summary Stats */}
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-gray-200/80 bg-gray-50/70 px-3 py-2.5 dark:border-[#272A33] dark:bg-[#141518]">
+                <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                  Unlocked Items
+                </p>
+                <p className="text-lg font-extrabold tabular-nums text-[#111827] dark:text-white">
+                  {purchasedItems.length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-gray-200/80 bg-gray-50/70 px-3 py-2.5 dark:border-[#272A33] dark:bg-[#141518]">
+                <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                  Payment Orders
+                </p>
+                <p className="text-lg font-extrabold tabular-nums text-[#111827] dark:text-white">
+                  {myOrders.length}
+                </p>
+              </div>
+            </div>
+
+            {/* Tabs */}
+            <div className="mt-4 flex gap-1.5 rounded-xl bg-amber-100/70 p-1 dark:bg-[#121318]">
+              <button
+                type="button"
+                onClick={() => setProfileTab('library')}
+                className={`flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold transition-colors ${
+                  profileTab === 'library'
+                    ? 'bg-white text-[#111827] shadow-sm dark:bg-[#23252E] dark:text-amber-300'
+                    : 'text-gray-600 dark:text-gray-400'
+                }`}
+              >
+                My PDFs &amp; Courses
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('orders')}
+                className={`flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold transition-colors ${
+                  profileTab === 'orders'
+                    ? 'bg-white text-[#111827] shadow-sm dark:bg-[#23252E] dark:text-amber-300'
+                    : 'text-gray-600 dark:text-gray-400'
+                }`}
+              >
+                My Orders
+              </button>
+            </div>
+
+            {/* Tab Content */}
+            <div className="mt-3 space-y-2.5">
+              {profileTab === 'library' ? (
+                purchasedItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center dark:border-[#2C2F3A]">
+                    <Package className="mx-auto h-7 w-7 text-gray-300 dark:text-gray-600" />
+                    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                      No purchased PDFs or courses yet.
+                    </p>
+                  </div>
+                ) : (
+                  purchasedItems.map((item) => {
+                    const isPdf = isPdfProduct(item);
+                    const links = parseGoogleDriveLinks(item.pdfUrl);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-white p-3 dark:border-[#2C2A22] dark:bg-[#141518]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onSelectCourse) {
+                              onSelectCourse(item);
+                            } else {
+                              resetAndClose();
+                            }
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-left"
+                        >
+                          <p className="truncate text-xs font-bold text-[#111827] dark:text-white">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            {isPdf ? 'Purchased PDF' : 'Enrolled Course'}
+                          </p>
+                        </button>
+                        {links ? (
+                          <a
+                            href={links.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                          >
+                            <Download className="h-3 w-3" />
+                            PDF
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onSelectCourse) {
+                                onSelectCourse(item);
+                              } else {
+                                resetAndClose();
+                              }
+                            }}
+                            className="shrink-0 cursor-pointer rounded-lg bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300"
+                          >
+                            Open
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              ) : loadingOrders ? (
+                <p className="py-5 text-center text-xs text-gray-500">Loading your orders…</p>
+              ) : myOrders.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center text-xs text-gray-500 dark:border-[#2C2F3A] dark:text-gray-400">
+                  No payment orders found yet.
+                </p>
+              ) : (
+                myOrders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="rounded-xl border border-gray-200/80 bg-white p-3 text-xs dark:border-[#272A33] dark:bg-[#141518]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-bold text-[#111827] dark:text-white">{ord.courseTitle}</p>
+                      <span
+                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          ord.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : ord.status === 'rejected'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                        }`}
+                      >
+                        {ord.status}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                      <span className="font-bold text-[#111827] dark:text-gray-200">
+                        ₹{ord.amountINR}
+                      </span>
+                      {ord.orderRef && <span className="font-mono">{ord.orderRef}</span>}
+                      {ord.utr && <span className="font-mono">UTR: {ord.utr}</span>}
+                    </div>
+                    <p className="mt-1 text-[10px] text-gray-400">{ord.createdAtLabel}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2">
+              {user.role === 'admin' && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="btn-yellow flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Open Admin Panel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onLogout();
+                  resetAndClose();
+                }}
+                className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700"
+              >
+                <LogOut className="h-4 w-4" />
+                Sign out
+              </button>
+            </div>
           </div>
         ) : step === 'identifier' ? (
           <form onSubmit={handleNext}>
@@ -212,7 +546,7 @@ export function AuthModal({
               Complete Profile
             </h2>
             <p className="mt-1.5 text-center text-sm text-gray-600 dark:text-gray-400">
-              Hi! What should we call you inside Friendly Learning?
+              Hi! What should we call you on {displayBrand}?
             </p>
 
             <div className="mt-6">
@@ -259,14 +593,21 @@ export function AuthModal({
 
 interface ReviewModalProps {
   open: boolean;
+  siteName?: string;
   defaultName?: string;
   onClose: () => void;
   onSubmit: (review: Testimonial) => void;
 }
 
-export function ReviewModal({ open, defaultName = '', onClose, onSubmit }: ReviewModalProps) {
+export function ReviewModal({
+  open,
+  siteName = '',
+  defaultName = '',
+  onClose,
+  onSubmit,
+}: ReviewModalProps) {
   const [name, setName] = useState(defaultName);
-  const [role, setRole] = useState('Class 10 Student');
+  const [role, setRole] = useState('Class 12 Student');
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
 
@@ -371,7 +712,7 @@ export function ReviewModal({ open, defaultName = '', onClose, onSubmit }: Revie
               rows={3}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Share how Friendly Learning helped you..."
+              placeholder={`Share how ${siteName.trim() || 'we'} helped you...`}
               className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] focus:border-blue-600 focus:outline-none dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
             />
           </div>
@@ -531,9 +872,12 @@ export function CheckoutModal({
       }
 
       try {
+        const isAppsScript = /script\.google\.com/i.test(endpoint);
         const resp = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': isAppsScript ? 'text/plain;charset=utf-8' : 'application/json',
+          },
           body: JSON.stringify({
             orderRef,
             amount: payload.finalINR,
@@ -723,9 +1067,12 @@ export function CheckoutModal({
     try {
       if (paymentSettings.autoVerifyEnabled && /^https?:\/\//i.test(endpoint)) {
         try {
+          const isAppsScript = /script\.google\.com/i.test(endpoint);
           const resp = await fetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': isAppsScript ? 'text/plain;charset=utf-8' : 'application/json',
+            },
             body: JSON.stringify({
               utr: cleanUtr,
               orderRef,
@@ -929,7 +1276,7 @@ export function CheckoutModal({
                   onClick={onClose}
                   className="btn-yellow h-11 w-full cursor-pointer rounded-xl text-sm font-bold"
                 >
-                  Open Course Content
+                  {isPdfProduct(payload.course) ? 'Open PDF Page' : 'Open Course Content'}
                 </button>
               </div>
             </div>

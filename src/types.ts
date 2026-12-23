@@ -116,6 +116,7 @@ export interface UserSession {
   uid?: string;
   email?: string;
   photoUrl?: string;
+  role?: 'student' | 'admin';
 }
 
 export interface CouponRule {
