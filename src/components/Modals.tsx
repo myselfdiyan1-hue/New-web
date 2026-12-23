@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mail,
   MessageCircle,
   Package,
   Pencil,
@@ -796,12 +797,21 @@ export function CheckoutModal({
     receivedAmount: number;
     extractedUtr?: string;
   } | null>(null);
+  const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [emailNote, setEmailNote] = useState<string | null>(null);
   const verifyingRef = useRef(false);
 
   const upiId = paymentSettings.upiId.trim();
   const payeeName = paymentSettings.payeeName.trim() || siteName;
   const supportPhone = paymentSettings.supportMobile.replace(/[^0-9]/g, '');
   const endpoint = (paymentSettings.verifyEndpointUrl || '').trim();
+  const receiptEndpoint = /\/verify-payment\/?$/i.test(endpoint)
+    ? endpoint.replace(/\/verify-payment\/?$/i, '/send-receipt')
+    : '';
+  const recipientEmail = useMemo(() => {
+    const candidate = (user?.email || user?.identifier || '').trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate) ? candidate : '';
+  }, [user]);
   const canAutoPoll = Boolean(
     payload &&
       payload.finalINR > 0 &&
@@ -809,6 +819,50 @@ export function CheckoutModal({
       user?.uid &&
       paymentSettings.autoVerifyEnabled &&
       /^https?:\/\//i.test(endpoint)
+  );
+
+  const triggerReceiptEmail = useCallback(
+    async (params: { orderId: string; orderRef: string; utr: string }) => {
+      if (!payload || !receiptEndpoint || !recipientEmail) return;
+      setEmailStatus('sending');
+      setEmailNote(`Sending invoice to ${recipientEmail}…`);
+      try {
+        const resp = await fetch(receiptEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            toEmail: recipientEmail,
+            userName: user?.name || 'Student',
+            siteName: payeeName,
+            courseTitle: payload.course.title,
+            amountINR: payload.finalINR,
+            orderId: params.orderId,
+            orderRef: params.orderRef,
+            utr: params.utr,
+            pdfUrl: payload.course.pdfUrl || '',
+            supportPhone,
+            isPdf: isPdfProduct(payload.course),
+          }),
+        });
+        if (!resp.ok) {
+          setEmailStatus('error');
+          setEmailNote('Could not send invoice email automatically.');
+          return;
+        }
+        const data = (await resp.json()) as { status?: string; message?: string };
+        if (data.status === 'sent') {
+          setEmailStatus('sent');
+          setEmailNote(data.message || `Invoice sent to ${recipientEmail}`);
+        } else {
+          setEmailStatus('error');
+          setEmailNote(data.message || 'Could not send invoice email right now.');
+        }
+      } catch {
+        setEmailStatus('error');
+        setEmailNote('Email server unreachable right now.');
+      }
+    },
+    [payload, receiptEndpoint, recipientEmail, user?.name, payeeName, supportPhone]
   );
 
   useEffect(() => {
@@ -828,6 +882,8 @@ export function CheckoutModal({
     setErrorMsg(null);
     setOrderId(null);
     setMismatchAlert(null);
+    setEmailStatus('idle');
+    setEmailNote(null);
     setCopiedUpi(false);
     setCopiedOrderRef(false);
     verifyingRef.current = false;
@@ -941,6 +997,7 @@ export function CheckoutModal({
             data.message || `Payment detected automatically! Order ${orderRef} unlocked.`
           );
           setStep('success');
+          void triggerReceiptEmail({ orderId: createdId, orderRef, utr: finalUtr });
         } else if (data.status === 'amount_mismatch') {
           const received = Number(data.receivedAmount ?? 0);
           const expected = Number(data.expectedAmount ?? payload.finalINR);
@@ -988,6 +1045,7 @@ export function CheckoutModal({
       startedAt,
       usedUtrs,
       onConfirmEnroll,
+      triggerReceiptEmail,
     ]
   );
 
@@ -1157,6 +1215,7 @@ export function CheckoutModal({
         onConfirmEnroll(payload.course.id);
         setStatusMessage(verifyText);
         setStep('success');
+        void triggerReceiptEmail({ orderId: createdId, orderRef, utr: cleanUtr });
       } else if (verifyStatus === 'amount_mismatch' || verifyStatus === 'duplicate_utr') {
         setErrorMsg(verifyText);
       } else {
@@ -1257,6 +1316,36 @@ export function CheckoutModal({
               </p>
               {orderId && (
                 <p className="mt-2 font-mono text-[11px] text-gray-400">Order ID: {orderId}</p>
+              )}
+
+              {emailStatus !== 'idle' && (
+                <div
+                  className={`mt-4 flex flex-col items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    emailStatus === 'sent'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
+                      : emailStatus === 'sending'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                      : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-[#2C2F3A] dark:bg-[#1E2028] dark:text-gray-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    {emailStatus === 'sending' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Mail className="h-3.5 w-3.5" />
+                    )}
+                    <span>{emailNote}</span>
+                  </div>
+                  {emailStatus === 'error' && receiptEndpoint && recipientEmail && orderId && utr && (
+                    <button
+                      type="button"
+                      onClick={() => void triggerReceiptEmail({ orderId, orderRef, utr })}
+                      className="cursor-pointer rounded-lg bg-[#111827] px-3 py-1 text-[11px] font-bold text-white hover:bg-gray-800 dark:bg-amber-400 dark:text-[#111827]"
+                    >
+                      Resend Invoice Email
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="mt-6 space-y-2.5">

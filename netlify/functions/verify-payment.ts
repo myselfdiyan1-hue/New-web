@@ -13,18 +13,31 @@ interface NetlifyResponse {
   body: string;
 }
 
+function normalizeOrigin(value?: string): string {
+  return (value || '').trim().replace(/\/+$/, '');
+}
+
 function buildCorsHeaders(origin?: string): Record<string, string> {
-  const configured = (process.env.ALLOWED_ORIGIN || '').trim();
-  const allowedList = [
-    configured,
-    'https://myselfdiyan1-hue.github.io',
-    'http://localhost:3000',
-    'http://localhost:5173',
-  ].filter(Boolean);
+  const configuredList = (process.env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+  const netlifySiteUrl = normalizeOrigin(process.env.URL);
+  const normalizedRequestOrigin = normalizeOrigin(origin);
+
+  const allowedList = Array.from(
+    new Set([
+      ...configuredList,
+      netlifySiteUrl,
+      'https://myselfdiyan1-hue.github.io',
+      'http://localhost:3000',
+      'http://localhost:5173',
+    ].filter(Boolean))
+  );
 
   const allowOrigin =
-    origin && allowedList.includes(origin)
-      ? origin
+    normalizedRequestOrigin && allowedList.includes(normalizedRequestOrigin)
+      ? normalizedRequestOrigin
       : allowedList[0] || 'https://myselfdiyan1-hue.github.io';
 
   return {

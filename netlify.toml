@@ -8,7 +8,7 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  external_node_modules = ["imapflow", "mailparser"]
+  external_node_modules = ["imapflow", "mailparser", "nodemailer"]
 
 [[redirects]]
   from = "/*"
