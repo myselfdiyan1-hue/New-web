@@ -146,6 +146,23 @@ export interface CheckoutPayload {
   couponCode: string | null;
 }
 
+export type HelplineCardIcon =
+  | 'whatsapp'
+  | 'telegram'
+  | 'email'
+  | 'phone'
+  | 'support'
+  | 'globe';
+
+export interface HelplineCard {
+  id: string;
+  label: string;
+  subtitle?: string;
+  url: string;
+  logoUrl?: string;
+  icon?: HelplineCardIcon;
+}
+
 export interface SiteSettings {
   siteName: string;
   logoUrl: string;
@@ -158,6 +175,7 @@ export interface SiteSettings {
   contactWhatsapp?: string;
   contactEmail?: string;
   contactTelegramUrl?: string;
+  helplineCards?: HelplineCard[];
 }
 
 export type QrTheme = 'amber' | 'obsidian' | 'emerald' | 'indigo' | 'crimson' | 'sunset';

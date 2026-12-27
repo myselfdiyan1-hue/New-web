@@ -145,7 +145,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'siteName', 'logoUrl', 'aboutImageUrl', 'aboutText', 'whatsappGroupUrl',
           'helplinePrimary', 'helplineSecondary', 'helplineTertiary',
-          'contactWhatsapp', 'contactEmail', 'contactTelegramUrl',
+          'contactWhatsapp', 'contactEmail', 'contactTelegramUrl', 'helplineCards',
           'updatedAt'
         ]) &&
         (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60)) &&
@@ -159,6 +159,7 @@ service cloud.firestore {
         (!('contactWhatsapp' in data) || (data.contactWhatsapp is string && data.contactWhatsapp.size() <= 20)) &&
         (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
         (!('contactTelegramUrl' in data) || isSafeHttpOrEmpty(data.contactTelegramUrl, 300)) &&
+        (!('helplineCards' in data) || (data.helplineCards is list && data.helplineCards.size() <= 12)) &&
         data.updatedAt is timestamp;
     }
 
@@ -425,19 +426,22 @@ service cloud.firestore {
     // Private per-user enrollments
     match /users/{uid}/enrollments/{courseId} {
       allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(courseId);
-      allow list: if (isOwner(uid) || isAdmin()) && resource.data.userId == uid;
+      allow list: if isAdmin() || (isOwner(uid) && resource.data.userId == uid);
       allow create: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(courseId) &&
         isValidEnrollment(incoming(), uid, courseId) &&
         incoming().enrolledAt == request.time &&
         exists(/databases/$(database)/documents/courses/$(courseId));
-      allow update: if false;
+      allow update: if isAdmin() && isValidId(uid) && isValidId(courseId) &&
+        isValidEnrollment(incoming(), uid, courseId) &&
+        incoming().enrolledAt == request.time &&
+        exists(/databases/$(database)/documents/courses/$(courseId));
       allow delete: if isAdmin() && isValidId(uid) && isValidId(courseId);
     }
 
     // Per-user coupon redemption counters (strictly +1 increments by owner)
     match /users/{uid}/couponUsages/{code} {
       allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(code);
-      allow list: if (isOwner(uid) || isAdmin()) && resource.data.userId == uid;
+      allow list: if isAdmin() || (isOwner(uid) && resource.data.userId == uid);
       allow create: if isOwner(uid) && isValidId(uid) && isValidId(code) &&
         isValidCouponUsage(incoming(), uid, code) &&
         incoming().count == 1 &&

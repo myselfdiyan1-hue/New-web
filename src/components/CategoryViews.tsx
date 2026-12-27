@@ -5,22 +5,21 @@ import {
   CheckCircle2,
   ChevronLeft,
   Clock,
-  Filter,
+  Globe,
+  Headphones,
   Mail,
   MessageCircle,
   Phone,
   Send,
   ShoppingCart,
-  Trophy,
 } from 'lucide-react';
-import {
-  LEADERBOARD_ENTRIES,
-  MOCK_TESTS,
-} from '../data/catalog';
+import { MOCK_TESTS } from '../data/catalog';
 import type {
   BrowseCategory,
   CategoryId,
   CourseItem,
+  HelplineCard,
+  HelplineCardIcon,
   MockTestItem,
   SiteSettings,
   UserSession,
@@ -51,20 +50,18 @@ export function CategoryViews({
   categories,
   courses,
   siteSettings,
-  user,
+  user: _user,
   enrolledIds,
   cartIds = [],
   quizScores,
   onBack,
   onSelectCourse,
   onToggleCart,
-  onOpenAuth,
+  onOpenAuth: _onOpenAuth,
   onStartQuiz,
   onOpenResource,
 }: CategoryViewProps) {
   const [mockFilter, setMockFilter] = useState<'All' | 'Grammar' | 'Class 10' | 'Class 12'>('All');
-  const [channelFilter, setChannelFilter] = useState<'all' | 'helpline' | 'updates'>('all');
-  const [showChannels, setShowChannels] = useState(false);
 
   const list = categories;
   const meta: BrowseCategory = list.find((c) => c.id === category) || {
@@ -238,241 +235,142 @@ export function CategoryViews({
     );
   }
 
-  // Helpline / Support view
+  // Helpline / Support view — clean square logo tiles only (no leaderboard or extra clutter)
   if (category === 'helpline') {
-    return (
-      <div className="mx-auto max-w-4xl px-4 pt-5 sm:px-6">
-        {renderBackBar(
-          'Helpline/Support',
-          <button
-            type="button"
-            onClick={() => setShowChannels((v) => !v)}
-            className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-100 dark:border-[#272A33] dark:bg-[#181A20] dark:text-gray-200 dark:hover:bg-[#22252E]"
-          >
-            <Filter className="h-3.5 w-3.5" />
-            Channels
-          </button>
-        )}
+    const customCards = (siteSettings.helplineCards || []).filter(
+      (c) => c.label?.trim() && c.url?.trim()
+    );
 
-        {showChannels && (
-          <div className="mb-4 flex flex-wrap gap-2 rounded-2xl border border-gray-200/80 bg-white p-3 dark:border-[#272A33] dark:bg-[#181A20]">
-            {[
-              { id: 'all', label: 'All Posts' },
-              { id: 'helpline', label: 'Helpline Numbers' },
-              { id: 'updates', label: 'Leaderboard' },
-            ].map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChannelFilter(ch.id as 'all' | 'helpline' | 'updates')}
-                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  channelFilter === ch.id
-                    ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#111827]'
-                    : 'bg-amber-50 text-gray-700 hover:bg-amber-100 dark:bg-[#23211A] dark:text-gray-300'
-                }`}
-              >
-                {ch.label}
-              </button>
-            ))}
+    const fallbackCards: HelplineCard[] = [];
+    if (customCards.length === 0) {
+      const waRaw = (siteSettings.contactWhatsapp || siteSettings.helplinePrimary || '').replace(/[^0-9]/g, '');
+      if (waRaw) {
+        const waDigits = waRaw.length === 10 ? `91${waRaw}` : waRaw;
+        fallbackCards.push({
+          id: 'default-whatsapp',
+          label: 'WhatsApp',
+          subtitle: 'Chat with us',
+          url: `https://wa.me/${waDigits}`,
+          icon: 'whatsapp',
+        });
+      }
+      if (siteSettings.contactTelegramUrl?.trim()) {
+        fallbackCards.push({
+          id: 'default-telegram',
+          label: 'Telegram',
+          subtitle: 'Message us',
+          url: siteSettings.contactTelegramUrl.trim(),
+          icon: 'telegram',
+        });
+      }
+      if (siteSettings.contactEmail?.trim()) {
+        fallbackCards.push({
+          id: 'default-email',
+          label: 'Email',
+          subtitle: siteSettings.contactEmail.trim(),
+          url: `mailto:${siteSettings.contactEmail.trim()}`,
+          icon: 'email',
+        });
+      }
+      if (siteSettings.whatsappGroupUrl?.trim()) {
+        fallbackCards.push({
+          id: 'default-group',
+          label: 'WhatsApp Group',
+          subtitle: 'Join community',
+          url: siteSettings.whatsappGroupUrl.trim(),
+          icon: 'whatsapp',
+        });
+      }
+    }
+
+    const cardsToRender = customCards.length > 0 ? customCards : fallbackCards;
+
+    const getIconStyle = (icon?: HelplineCardIcon) => {
+      switch (icon) {
+        case 'whatsapp':
+          return {
+            Icon: MessageCircle,
+            wrap: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400',
+          };
+        case 'telegram':
+          return {
+            Icon: Send,
+            wrap: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400',
+          };
+        case 'email':
+          return {
+            Icon: Mail,
+            wrap: 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
+          };
+        case 'phone':
+          return {
+            Icon: Phone,
+            wrap: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400',
+          };
+        case 'globe':
+          return {
+            Icon: Globe,
+            wrap: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400',
+          };
+        default:
+          return {
+            Icon: Headphones,
+            wrap: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400',
+          };
+      }
+    };
+
+    return (
+      <div className="mx-auto max-w-4xl px-4 pt-5 pb-8 sm:px-6">
+        {renderBackBar('Helpline / Support')}
+
+        {cardsToRender.length === 0 ? (
+          <div className="rounded-2xl border border-gray-200/80 bg-white p-10 text-center dark:border-[#272A33] dark:bg-[#181A20]">
+            <Headphones className="mx-auto h-10 w-10 text-gray-300 dark:text-gray-600" />
+            <p className="mt-3 text-sm font-semibold text-gray-500 dark:text-gray-400">
+              No contact links added yet.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-4">
+            {cardsToRender.map((card) => {
+              const { Icon, wrap } = getIconStyle(card.icon);
+              const isExternal = /^https?:\/\//i.test(card.url);
+              return (
+                <a
+                  key={card.id}
+                  href={card.url}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
+                  className="hover-lift group flex aspect-square flex-col items-center justify-center rounded-2xl border border-gray-200/80 bg-white p-4 text-center shadow-xs transition-all hover:border-amber-300 dark:border-[#272A33] dark:bg-[#181A20] dark:hover:border-amber-500/40"
+                >
+                  {card.logoUrl ? (
+                    <img
+                      src={card.logoUrl}
+                      alt={card.label}
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-16 rounded-2xl object-contain transition-transform duration-200 group-hover:scale-105 sm:h-20 sm:w-20"
+                    />
+                  ) : (
+                    <div
+                      className={`flex h-16 w-16 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 sm:h-20 sm:w-20 ${wrap}`}
+                    >
+                      <Icon className="h-8 w-8 sm:h-9 sm:w-9" />
+                    </div>
+                  )}
+                  <p className="mt-3 line-clamp-1 text-sm font-extrabold text-[#111827] dark:text-white">
+                    {card.label}
+                  </p>
+                  {card.subtitle && (
+                    <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                      {card.subtitle}
+                    </p>
+                  )}
+                </a>
+              );
+            })}
           </div>
         )}
-
-        <div className="space-y-5">
-          {/* Leaderboard Card */}
-          {(channelFilter === 'all' || channelFilter === 'updates') && (
-            <section className="rounded-2xl border border-gray-200/80 bg-white p-5 dark:border-[#272A33] dark:bg-[#181A20]">
-              <h2 className="text-base font-bold text-[#111827] dark:text-white">Leaderboard</h2>
-              {!user ? (
-                <div className="flex flex-col items-center justify-center py-8 text-center">
-                  <Trophy className="h-10 w-10 text-gray-300 dark:text-gray-600" />
-                  <p className="mt-3 text-sm font-medium text-gray-500 dark:text-gray-400">
-                    Login to view leaderboard.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onOpenAuth}
-                    className="btn-yellow mt-4 cursor-pointer rounded-xl px-5 py-2.5 text-xs font-bold"
-                  >
-                    Sign in
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-4 divide-y divide-gray-100 dark:divide-[#272A33]">
-                  {LEADERBOARD_ENTRIES.map((row) => (
-                    <div
-                      key={row.rank}
-                      className="flex items-center justify-between py-3 text-sm"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-100 text-xs font-bold tabular-nums text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                          {row.rank}
-                        </span>
-                        <div>
-                          <p className="font-semibold text-[#111827] dark:text-white">
-                            {row.name}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{row.batch}</p>
-                        </div>
-                      </div>
-                      <span className="font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                        {row.score} pts
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Helpline Announcement Card */}
-          {(channelFilter === 'all' || channelFilter === 'helpline') && (
-            <section className="rounded-2xl border border-amber-200/70 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#17181D]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-yellow-500 text-xs font-extrabold text-[#111827]">
-                  {(siteSettings.siteName || 'S').trim().slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#111827] dark:text-white">
-                    {siteSettings.siteName || 'Support Team'}
-                  </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Official Helpline</p>
-                </div>
-              </div>
-
-              <h2 className="mt-4 text-lg font-extrabold text-[#111827] dark:text-white">
-                Helpline Numbers
-              </h2>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                Need help with admission, batch access, or suggestion PDFs? Reach our team directly.
-              </p>
-
-              <div className="mt-4 space-y-2.5">
-                {[
-                  { number: siteSettings.helplinePrimary, label: 'WhatsApp / Call' },
-                  { number: siteSettings.helplineSecondary, label: 'WhatsApp / Call' },
-                  { number: siteSettings.helplineTertiary, label: 'Call Support' },
-                ]
-                  .filter((item) => item.number && item.number.trim().length > 0)
-                  .map((item) => {
-                    const digits = item.number.replace(/[^0-9]/g, '');
-                    const waDigits = digits.length === 10 ? `91${digits}` : digits;
-                    const telHref = digits.length === 10 ? `tel:+91${digits}` : `tel:+${digits}`;
-                    return (
-                      <div
-                        key={`${item.number}-${item.label}`}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-gray-50/70 px-4 py-3 dark:border-[#272A33] dark:bg-[#14161B]"
-                      >
-                        <div>
-                          <p className="text-lg font-extrabold tracking-wide tabular-nums text-[#111827] dark:text-white">
-                            {item.number}
-                          </p>
-                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                            {item.label}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <a
-                            href={telHref}
-                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white transition-colors hover:bg-gray-800 dark:bg-white dark:text-[#111827]"
-                          >
-                            <Phone className="h-3.5 w-3.5" />
-                            Call
-                          </a>
-                          {item.label.includes('WhatsApp') && (
-                            <a
-                              href={`https://wa.me/${waDigits}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              WhatsApp
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-
-              {/* Direct Student Contact Channels */}
-              {(siteSettings.contactWhatsapp?.trim() ||
-                siteSettings.contactEmail?.trim() ||
-                siteSettings.contactTelegramUrl?.trim() ||
-                siteSettings.whatsappGroupUrl?.trim()) && (
-                <div className="mt-5 border-t border-gray-100 pt-4 dark:border-[#272A33]">
-                  <p className="mb-3 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Direct Contact Options
-                  </p>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {siteSettings.contactWhatsapp?.trim() && (() => {
-                      const digits = siteSettings.contactWhatsapp.replace(/[^0-9]/g, '');
-                      const waDigits = digits.length === 10 ? `91${digits}` : digits;
-                      if (!waDigits) return null;
-                      return (
-                        <a
-                          href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
-                            `Hello ${siteSettings.siteName || 'Support'}, I need help.`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
-                        >
-                          <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span className="min-w-0 flex-1 truncate">Chat on WhatsApp</span>
-                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                        </a>
-                      );
-                    })()}
-
-                    {siteSettings.contactEmail?.trim() && (
-                      <a
-                        href={`mailto:${siteSettings.contactEmail.trim()}`}
-                        className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs font-bold text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200"
-                      >
-                        <Mail className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                        <span className="min-w-0 flex-1 truncate">
-                          {siteSettings.contactEmail.trim()}
-                        </span>
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                      </a>
-                    )}
-
-                    {siteSettings.contactTelegramUrl?.trim() && (
-                      <a
-                        href={siteSettings.contactTelegramUrl.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-3 text-xs font-bold text-sky-900 transition-colors hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200"
-                      >
-                        <Send className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                        <span className="min-w-0 flex-1 truncate">Contact on Telegram</span>
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                      </a>
-                    )}
-
-                    {siteSettings.whatsappGroupUrl?.trim() && (
-                      <a
-                        href={siteSettings.whatsappGroupUrl.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
-                      >
-                        <MessageCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                        <span className="min-w-0 flex-1 truncate">Join Official WhatsApp Group</span>
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          <p className="py-4 text-center text-xs font-medium text-gray-500 dark:text-gray-400">
-            You&apos;re all caught up
-          </p>
-        </div>
       </div>
     );
   }

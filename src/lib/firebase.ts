@@ -36,6 +36,8 @@ import type {
   CategoryIconName,
   CouponRule,
   CourseItem,
+  HelplineCard,
+  HelplineCardIcon,
   OrderStatus,
   PaymentOrder,
   PaymentSettings,
@@ -187,6 +189,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   contactWhatsapp: '',
   contactEmail: '',
   contactTelegramUrl: '',
+  helplineCards: [],
 };
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -254,6 +257,55 @@ function sanitizeHttpUrl(url: string | undefined, maxLen: number): string {
     return trimmed;
   }
   throw new Error('Link must start with https:// or http://');
+}
+
+const VALID_HELPLINE_ICONS: HelplineCardIcon[] = [
+  'whatsapp',
+  'telegram',
+  'email',
+  'phone',
+  'support',
+  'globe',
+];
+
+function sanitizeHelplineLink(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) {
+    return trimmed.slice(0, 320);
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return `mailto:${trimmed}`.slice(0, 320);
+  }
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (digits.length >= 10 && digits.length <= 15 && /^[+\d\s\-()]+$/.test(trimmed)) {
+    const waDigits = digits.length === 10 ? `91${digits}` : digits;
+    return `https://wa.me/${waDigits}`;
+  }
+  return `https://${trimmed}`.slice(0, 320);
+}
+
+function sanitizeHelplineCards(cards: HelplineCard[] | undefined): HelplineCard[] {
+  if (!Array.isArray(cards)) return [];
+  const result: HelplineCard[] = [];
+  for (const card of cards.slice(0, 12)) {
+    const label = String(card?.label || '').trim().slice(0, 40);
+    const url = sanitizeHelplineLink(card?.url);
+    if (!label || !url) continue;
+    const icon: HelplineCardIcon =
+      card.icon && VALID_HELPLINE_ICONS.includes(card.icon) ? card.icon : 'support';
+    result.push({
+      id: String(card.id || `hc-${Date.now()}-${result.length}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 60),
+      label,
+      subtitle: String(card.subtitle || '').trim().slice(0, 50),
+      url,
+      logoUrl: sanitizeImageUrl(card.logoUrl, 60000),
+      icon,
+    });
+  }
+  return result;
 }
 
 function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
@@ -713,6 +765,18 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
       contactWhatsapp: String(data.contactWhatsapp || ''),
       contactEmail: String(data.contactEmail || ''),
       contactTelegramUrl: String(data.contactTelegramUrl || ''),
+      helplineCards: Array.isArray(data.helplineCards)
+        ? (data.helplineCards as HelplineCard[]).map((c, idx) => ({
+            id: String(c?.id || `hc-${idx}`),
+            label: String(c?.label || '').trim(),
+            subtitle: c?.subtitle ? String(c.subtitle) : '',
+            url: String(c?.url || ''),
+            logoUrl: c?.logoUrl ? String(c.logoUrl) : '',
+            icon: VALID_HELPLINE_ICONS.includes(c?.icon as HelplineCardIcon)
+              ? (c.icon as HelplineCardIcon)
+              : 'support',
+          })).filter((c) => c.label && c.url)
+        : [],
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -743,6 +807,7 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
       contactWhatsapp: (settings.contactWhatsapp || '').trim().slice(0, 20),
       contactEmail: cleanContactEmail,
       contactTelegramUrl: sanitizeHttpUrl(settings.contactTelegramUrl, 300),
+      helplineCards: sanitizeHelplineCards(settings.helplineCards),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1154,7 +1219,9 @@ export async function deleteUserProfileAdmin(uid: string): Promise<void> {
 export async function fetchUserEnrollmentsAdmin(uid: string): Promise<string[]> {
   const path = `users/${uid}/enrollments`;
   try {
-    const snap = await getDocs(query(collection(db, path), limit(100)));
+    const snap = await getDocs(
+      query(collection(db, path), where('userId', '==', uid), limit(100))
+    );
     return snap.docs.map((d) => d.id);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);

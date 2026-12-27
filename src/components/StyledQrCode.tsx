@@ -98,7 +98,10 @@ interface StyledQrCodeProps {
   size?: number;
   showDownload?: boolean;
   downloadFileName?: string;
+  downloadLabel?: string;
   caption?: string;
+  minimal?: boolean;
+  accentColor?: string;
 }
 
 function isFinderZone(row: number, col: number, count: number): boolean {
@@ -134,12 +137,26 @@ export function StyledQrCode({
   size = 240,
   showDownload = false,
   downloadFileName = 'upi-payment-qr.png',
+  downloadLabel,
   caption,
+  minimal = false,
+  accentColor,
 }: StyledQrCodeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [logoImg, setLogoImg] = useState<HTMLImageElement | null>(null);
 
-  const cfg = QR_THEMES[theme] || QR_THEMES.amber;
+  const baseCfg = QR_THEMES[theme] || QR_THEMES.amber;
+  const cfg = minimal
+    ? {
+        ...baseCfg,
+        fg: '#111827',
+        fgEnd: '#111827',
+        bg: '#FFFFFF',
+        eyeOuter: '#111827',
+        eyeInner: '#111827',
+        frame: accentColor || '#6366F1',
+      }
+    : baseCfg;
 
   useEffect(() => {
     const clean = (logoUrl || '').trim();
@@ -184,18 +201,55 @@ export function StyledQrCode({
     ctx.fillStyle = cfg.bg;
     ctx.fill();
 
-    // Subtle border
-    ctx.lineWidth = Math.max(2, pixelSize * 0.012);
-    ctx.strokeStyle = cfg.frame;
-    drawRoundedRect(
-      ctx,
-      ctx.lineWidth / 2,
-      ctx.lineWidth / 2,
-      pixelSize - ctx.lineWidth,
-      pixelSize - ctx.lineWidth,
-      pixelSize * 0.075
-    );
-    ctx.stroke();
+    // Subtle border (or crisp corner L-brackets in minimal mode)
+    if (minimal) {
+      const bLen = pixelSize * 0.14;
+      const bPad = pixelSize * 0.018;
+      const bR = pixelSize * 0.045;
+      ctx.lineWidth = Math.max(3, pixelSize * 0.014);
+      ctx.strokeStyle = cfg.frame;
+      ctx.lineCap = 'round';
+      // Top-left
+      ctx.beginPath();
+      ctx.moveTo(bPad, bPad + bLen);
+      ctx.lineTo(bPad, bPad + bR);
+      ctx.quadraticCurveTo(bPad, bPad, bPad + bR, bPad);
+      ctx.lineTo(bPad + bLen, bPad);
+      ctx.stroke();
+      // Top-right
+      ctx.beginPath();
+      ctx.moveTo(pixelSize - bPad - bLen, bPad);
+      ctx.lineTo(pixelSize - bPad - bR, bPad);
+      ctx.quadraticCurveTo(pixelSize - bPad, bPad, pixelSize - bPad, bPad + bR);
+      ctx.lineTo(pixelSize - bPad, bPad + bLen);
+      ctx.stroke();
+      // Bottom-left
+      ctx.beginPath();
+      ctx.moveTo(bPad, pixelSize - bPad - bLen);
+      ctx.lineTo(bPad, pixelSize - bPad - bR);
+      ctx.quadraticCurveTo(bPad, pixelSize - bPad, bPad + bR, pixelSize - bPad);
+      ctx.lineTo(bPad + bLen, pixelSize - bPad);
+      ctx.stroke();
+      // Bottom-right
+      ctx.beginPath();
+      ctx.moveTo(pixelSize - bPad - bLen, pixelSize - bPad);
+      ctx.lineTo(pixelSize - bPad - bR, pixelSize - bPad);
+      ctx.quadraticCurveTo(pixelSize - bPad, pixelSize - bPad, pixelSize - bPad, pixelSize - bPad - bR);
+      ctx.lineTo(pixelSize - bPad, pixelSize - bPad - bLen);
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = Math.max(2, pixelSize * 0.012);
+      ctx.strokeStyle = cfg.frame;
+      drawRoundedRect(
+        ctx,
+        ctx.lineWidth / 2,
+        ctx.lineWidth / 2,
+        pixelSize - ctx.lineWidth,
+        pixelSize - ctx.lineWidth,
+        pixelSize * 0.075
+      );
+      ctx.stroke();
+    }
 
     // Data module gradient
     const grad = ctx.createLinearGradient(margin, margin, pixelSize - margin, pixelSize - margin);
@@ -315,11 +369,17 @@ export function StyledQrCode({
       <canvas
         ref={canvasRef}
         style={{ width: size, height: size }}
-        className="max-w-full rounded-2xl shadow-md"
+        className={minimal ? 'max-w-full rounded-xl' : 'max-w-full rounded-2xl shadow-md'}
         aria-label={caption || 'UPI Payment QR Code'}
       />
       {caption && (
-        <p className="mt-2 text-center text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+        <p
+          className={
+            minimal
+              ? 'mt-2.5 text-center text-[10px] font-bold uppercase tracking-wider text-gray-400'
+              : 'mt-2 text-center text-[11px] font-semibold text-gray-500 dark:text-gray-400'
+          }
+        >
           {caption}
         </p>
       )}
@@ -327,10 +387,14 @@ export function StyledQrCode({
         <button
           type="button"
           onClick={handleDownload}
-          className="mt-2.5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20"
+          className={
+            minimal
+              ? 'mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-[11px] font-bold text-[#111827] shadow-xs transition-colors hover:bg-gray-50'
+              : 'mt-2.5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20'
+          }
         >
           <Download className="h-3.5 w-3.5" />
-          Download QR
+          {downloadLabel || (minimal ? 'Save QR' : 'Download QR')}
         </button>
       )}
     </div>

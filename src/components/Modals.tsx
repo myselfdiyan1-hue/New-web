@@ -1394,9 +1394,19 @@ export function CheckoutModal({
       )}`
     : null;
 
+  const isMinimalWhite = step === 'pay' || step === 'success';
+  const showOffsetBacking = step === 'pay' && !isFree;
+  const formattedTotal = Number.isInteger(payload.finalINR)
+    ? `${payload.finalINR}.00`
+    : payload.finalINR.toFixed(2);
+  const supportHref =
+    whatsappHelpUrl ||
+    (supportTelegram ? supportTelegram : null) ||
+    (supportEmail ? `mailto:${supportEmail}` : null);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Secure Payment Checkout"
@@ -1404,76 +1414,59 @@ export function CheckoutModal({
       <button
         type="button"
         onClick={onClose}
-        className="animate-fade-in fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+        className="animate-fade-in fixed inset-0 bg-black/55 backdrop-blur-[3px]"
         aria-label="Close"
       />
 
       <div
-        className={`animate-sheet-up relative z-10 flex max-h-[93vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-3xl ${
-          step === 'success' ? 'bg-white text-[#111827]' : 'bg-white dark:bg-[#16181F]'
+        className={`relative z-10 w-full ${
+          isMinimalWhite ? 'max-w-[360px]' : 'max-w-md'
         }`}
       >
-        {/* Gateway Branded Header (hidden on pure-white success screen) */}
-        {step !== 'success' && (
-          <div className="relative bg-gradient-to-r from-[#111827] via-[#1F2433] to-[#2A2414] px-5 py-4 text-white">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close checkout"
-              className="absolute right-3.5 top-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{payeeName} · Secure UPI Pay</span>
-            </div>
-
-            <div className="mt-2 flex items-end justify-between gap-3 pr-7">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-white/95">
-                  {summaryTitle}
-                </p>
-                <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
-                  {isMulti && (
-                    <span className="font-semibold text-amber-200">
-                      {items.length} items in bundle
-                    </span>
-                  )}
-                  {payload.couponCode && (
-                    <span className="font-medium text-emerald-300">
-                      Coupon {payload.couponCode} applied
-                      {payload.discountINR ? ` (−₹${payload.discountINR})` : ''}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="text-[10px] uppercase tracking-wider text-white/60">Payable</p>
-                <p className="text-2xl font-extrabold leading-none tabular-nums text-amber-300">
-                  {formatPrice(payload.finalINR, payload.currency)}
-                </p>
-              </div>
-            </div>
-
-            {!isFree && step === 'pay' && (
-              <div className="mt-3 flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-[11px]">
-                <span className="inline-flex items-center gap-1.5 text-white/85">
-                  <Clock className="h-3.5 w-3.5 text-amber-300" />
-                  Session expires in{' '}
-                  <strong className="font-mono text-amber-300">
-                    {formatCountdown(secondsLeft)}
-                  </strong>
-                </span>
-                <span className="font-semibold text-emerald-300">0% Extra Fee</span>
-              </div>
-            )}
-          </div>
+        {/* Subtle offset accent backing layer like TrustGateway reference */}
+        {showOffsetBacking && (
+          <div
+            aria-hidden="true"
+            style={{ backgroundColor: tickColor }}
+            className="pointer-events-none absolute -bottom-2 -right-2 left-3 top-3 rounded-[26px] opacity-55"
+          />
         )}
 
-        {/* Body */}
-        <div className={step === 'success' ? 'relative overflow-y-auto bg-white p-6 sm:p-7' : 'overflow-y-auto p-5'}>
+        <div
+          className={`animate-sheet-up relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[24px] border border-gray-200/80 shadow-2xl ${
+            isMinimalWhite
+              ? 'bg-white text-[#111827]'
+              : 'bg-white dark:border-[#2C2F3A] dark:bg-[#16181F]'
+          }`}
+        >
+          {/* Minimal header only for pending state */}
+          {step === 'pending' && (
+            <div className="relative flex items-center justify-between border-b border-gray-100 px-5 py-3.5 dark:border-[#272A33]">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#111827] dark:text-white">
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                <span>{payeeName}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close checkout"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 dark:bg-[#242731] dark:text-gray-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Body */}
+          <div
+            className={
+              step === 'success'
+                ? 'relative overflow-y-auto bg-white p-6 sm:p-7'
+                : step === 'pay'
+                ? 'overflow-y-auto bg-white px-5 pb-4 pt-4 text-[#111827]'
+                : 'overflow-y-auto p-5'
+            }
+          >
           {step === 'success' ? (
             <div className="animate-fade-in py-4 text-center text-[#111827]">
               <button
@@ -1694,8 +1687,19 @@ export function CheckoutModal({
               </div>
             </div>
           ) : isFree ? (
-            <div className="space-y-4 py-2 text-center">
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+            <div className="space-y-4 py-2 text-center text-[#111827]">
+              <div className="flex items-center justify-between">
+                <span className="truncate text-sm font-extrabold">{payeeName}</span>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close checkout"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="text-sm text-gray-600">
                 {isMulti
                   ? 'All selected items are completely free. Unlock them now!'
                   : 'This resource is completely free. Unlock it now to access all content.'}
@@ -1703,119 +1707,110 @@ export function CheckoutModal({
               <button
                 type="button"
                 onClick={handleFreeUnlock}
-                className="btn-yellow h-12 w-full cursor-pointer rounded-xl text-sm font-bold"
+                style={{ backgroundColor: tickColor }}
+                className="h-11 w-full cursor-pointer rounded-xl text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-90"
               >
                 Unlock Free Now
               </button>
             </div>
           ) : (
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} className="space-y-3 text-[#111827]">
+              {/* Top Minimal Brand Bar */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  {siteSettings?.logoUrl ? (
+                    <img
+                      src={siteSettings.logoUrl}
+                      alt={payeeName}
+                      className="h-6 w-6 shrink-0 rounded-md object-cover"
+                    />
+                  ) : (
+                    <span
+                      style={{ backgroundColor: tickColor }}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-black text-white"
+                    >
+                      {payeeName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="truncate text-sm font-extrabold tracking-tight text-[#111827]">
+                    {payeeName}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close checkout"
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Order Total */}
+              <div className="pt-0.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-gray-400">
+                  Order Total
+                </p>
+                <div className="mt-0.5 flex items-baseline gap-1.5">
+                  <span className="text-[28px] font-black leading-none tracking-tight tabular-nums text-[#111827]">
+                    {payload.currency === 'INR' || !payload.currency
+                      ? `₹${formattedTotal}`
+                      : formatPrice(payload.finalINR, payload.currency)}
+                  </span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-400">
+                    {payload.currency || 'INR'}
+                  </span>
+                </div>
+                {(isMulti || payload.couponCode) && (
+                  <p className="mt-1 truncate text-[10px] font-medium text-gray-500">
+                    {isMulti ? `${items.length} items` : ''}
+                    {isMulti && payload.couponCode ? ' · ' : ''}
+                    {payload.couponCode
+                      ? `Coupon ${payload.couponCode}${payload.discountINR ? ` (−₹${payload.discountINR})` : ''}`
+                      : ''}
+                  </p>
+                )}
+              </div>
+
+              {/* Inner Crisp White QR Box */}
               {!upiId ? (
-                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
-                  UPI ID is not configured yet. Please add your FamPay / UPI ID from{' '}
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
+                  UPI ID is not configured yet. Please add it in{' '}
                   <strong>Admin Panel → Payments &amp; QR</strong>.
                 </div>
               ) : (
-                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 text-center dark:border-[#2C2A22] dark:bg-[#111319]">
-                  <p className="mb-2.5 text-xs font-bold text-[#111827] dark:text-white">
-                    Step 1: Scan or Download QR &amp; Pay Exactly{' '}
-                    <span className="text-amber-700 dark:text-amber-300">
-                      ₹{payload.finalINR}
-                    </span>
-                  </p>
+                <div className="rounded-2xl border border-gray-100 bg-white px-3 pb-3 pt-3.5 text-center shadow-[0_2px_14px_rgba(17,24,39,0.04)]">
                   <StyledQrCode
                     value={upiUri}
-                    theme={paymentSettings.qrTheme}
+                    minimal
+                    accentColor={tickColor}
                     style={paymentSettings.qrStyle}
                     logoUrl={paymentSettings.qrLogoUrl}
-                    size={196}
+                    size={168}
                     showDownload
+                    downloadLabel="Save QR"
                     downloadFileName={`${payeeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-pay-rs${payload.finalINR}.png`}
-                    caption={`Enter exact amount ₹${payload.finalINR} in your UPI app`}
+                    caption="Scan & pay with any UPI app"
                   />
-
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2 dark:border-[#2C2A22] dark:bg-[#1A1C24]">
-                    <span className="truncate font-mono text-xs font-bold text-[#111827] dark:text-amber-200">
-                      {upiId}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyUpi}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-200"
-                    >
-                      {copiedUpi ? (
-                        <>
-                          <Check className="h-3 w-3" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-100/50 px-3 py-1.5 text-[11px] dark:border-amber-500/30 dark:bg-amber-500/10">
-                    <span className="font-medium text-amber-900 dark:text-amber-200">
-                      Order ID: <strong className="font-mono tracking-wide">{orderRef}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyOrderRef}
-                      className="inline-flex cursor-pointer items-center gap-1 font-bold text-amber-900 hover:underline dark:text-amber-300"
-                    >
-                      {copiedOrderRef ? (
-                        <>
-                          <Check className="h-3 w-3" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <p className="mt-2.5 text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
-                    Scan from another phone, download QR to pay from gallery, or copy the UPI ID above. Enter{' '}
-                    <strong className="text-[#111827] dark:text-white">₹{payload.finalINR}</strong>{' '}
-                    exactly — underpaid transactions are automatically flagged and not unlocked.
-                  </p>
                 </div>
               )}
 
               {/* Fraud / Underpayment Amount Mismatch Alert */}
               {mismatchAlert && (
-                <div className="rounded-2xl border border-red-300 bg-red-50 p-3.5 text-left dark:border-red-500/40 dark:bg-red-500/15">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-left">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold uppercase tracking-wide text-red-800 dark:text-red-200">
-                        Payment Amount Mismatch Alert
+                      <p className="text-[11px] font-extrabold text-red-800">
+                        Amount Mismatch — Received ₹{mismatchAlert.receivedAmount} (Expected ₹{mismatchAlert.expectedAmount})
                       </p>
-                      <p className="mt-1 text-xs leading-relaxed text-red-700 dark:text-red-200/90">
-                        {mismatchAlert.message}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold">
-                        <span className="rounded-md bg-white/80 px-2 py-0.5 text-red-800 dark:bg-black/25 dark:text-red-200">
-                          Expected: ₹{mismatchAlert.expectedAmount}
-                        </span>
-                        <span className="rounded-md bg-white/80 px-2 py-0.5 text-red-800 dark:bg-black/25 dark:text-red-200">
-                          Received: ₹{mismatchAlert.receivedAmount}
-                        </span>
-                        {mismatchAlert.extractedUtr && (
-                          <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-red-800 dark:bg-black/25 dark:text-red-200">
-                            UTR: {mismatchAlert.extractedUtr}
-                          </span>
-                        )}
-                      </div>
                       <button
                         type="button"
                         onClick={() => {
                           setMismatchAlert(null);
                           setAutoStatusNote('Rechecking for full payment…');
                         }}
-                        className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-red-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                        className="mt-1.5 inline-flex cursor-pointer items-center rounded-lg bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-red-700"
                       >
                         Resume Auto-Check
                       </button>
@@ -1824,12 +1819,10 @@ export function CheckoutModal({
                 </div>
               )}
 
-              {/* Google Sign-in Reminder */}
+              {/* Google Sign-in Reminder (compact) */}
               {!user?.uid && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200">
-                  <span className="font-medium">
-                    Sign in with Google to auto-detect payment &amp; unlock forever.
-                  </span>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">
+                  <span className="font-medium leading-tight">Sign in to auto-verify &amp; unlock</span>
                   {onOpenAuth && (
                     <button
                       type="button"
@@ -1837,7 +1830,7 @@ export function CheckoutModal({
                         onClose();
                         onOpenAuth();
                       }}
-                      className="shrink-0 cursor-pointer rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white"
+                      className="shrink-0 cursor-pointer rounded-lg bg-blue-600 px-2.5 py-1 text-[10px] font-bold text-white"
                     >
                       Sign In
                     </button>
@@ -1845,64 +1838,107 @@ export function CheckoutModal({
                 </div>
               )}
 
-              {/* Crisp White Verification Card with Circular Loading Spinner (Video-inspired) */}
-              {canAutoPoll && (
-                <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-gray-500">Verification</span>
-                    <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                      <span
-                        className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
-                        aria-hidden="true"
-                      />
-                      {autoChecking ? 'Checking payment…' : 'Waiting for payment…'}
-                    </span>
-                  </div>
+              {/* Compact Key-Value Summary Rows (TrustGateway style) */}
+              <div className="divide-y divide-gray-100 rounded-xl px-0.5 text-xs">
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <span className="text-gray-400">Merchant</span>
+                  <span className="inline-flex min-w-0 items-center gap-1 font-bold text-[#111827]">
+                    <span className="truncate">{payeeName}</span>
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  </span>
+                </div>
 
-                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-gray-500">
-                    <span className="truncate">
-                      {autoStatusNote || 'Listening for your UPI payment confirmation…'}
-                    </span>
-                    {autoCheckCount > 0 && (
-                      <span className="shrink-0 font-mono text-[10px] text-gray-400">
-                        #{autoCheckCount}
-                      </span>
-                    )}
-                  </div>
-
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <span className="text-gray-400">Order ID</span>
                   <button
                     type="button"
-                    disabled={autoChecking}
-                    onClick={() => void checkAutoPayment(true)}
-                    className="mt-3 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-65"
+                    onClick={handleCopyOrderRef}
+                    title="Copy Order ID"
+                    className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold text-[#111827] hover:opacity-75"
                   >
-                    <RefreshCw className={`h-4 w-4 ${autoChecking ? 'animate-spin' : ''}`} />
-                    {autoChecking ? 'Checking Payment…' : 'Check Now'}
+                    <span className="max-w-[160px] truncate">{orderRef}</span>
+                    {copiedOrderRef ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5 text-gray-400" />
+                    )}
                   </button>
                 </div>
+
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <span className="text-gray-400">Expires In</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#111827]">
+                    <Clock className="h-3.5 w-3.5 text-gray-400" />
+                    {formatCountdown(secondsLeft)}
+                  </span>
+                </div>
+
+                {canAutoPoll && (
+                  <div className="flex items-center justify-between gap-2 py-2">
+                    <span className="text-gray-400">Verification</span>
+                    <span
+                      style={{
+                        backgroundColor: `${tickColor}18`,
+                        color: tickColor,
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                    >
+                      <span
+                        style={{
+                          borderColor: `${tickColor}40`,
+                          borderTopColor: tickColor,
+                        }}
+                        className="h-3 w-3 animate-spin rounded-full border-2"
+                        aria-hidden="true"
+                      />
+                      {autoChecking ? 'Checking…' : 'Waiting for payment…'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Check Now Button */}
+              {canAutoPoll && (
+                <button
+                  type="button"
+                  disabled={autoChecking}
+                  onClick={() => void checkAutoPayment(true)}
+                  style={{ backgroundColor: tickColor }}
+                  className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-65"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${autoChecking ? 'animate-spin' : ''}`} />
+                  {autoChecking ? 'Checking Payment…' : 'Check Now'}
+                </button>
               )}
 
-              {/* Collapsible UTR Auto-Verify Fallback */}
-              <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-gray-50/70 dark:border-[#272A33] dark:bg-[#111319]">
+              {/* Subtle status hint if server/network error occurs */}
+              {autoStatusNote && /block|mismatch|unreachable|not configured|skipped|could not/i.test(autoStatusNote) && (
+                <p className="text-center text-[10px] font-medium text-amber-700">
+                  {autoStatusNote}
+                </p>
+              )}
+
+              {/* Collapsible UTR Fallback */}
+              <div className="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/70">
                 <button
                   type="button"
                   onClick={() => setShowManualUtr((prev) => !prev)}
-                  className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-xs font-bold text-[#111827] dark:text-white"
+                  className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-[11px] font-semibold text-gray-600 hover:text-[#111827]"
                 >
                   <span>
                     {canAutoPoll
-                      ? 'Not auto-detected? Enter UTR to auto-verify'
-                      : 'Step 2: Paste 12-Digit UTR / Transaction ID'}
+                      ? 'Having trouble? Verify with UTR'
+                      : 'Enter 12-Digit UTR / Transaction ID'}
                   </span>
                   {showManualUtr ? (
-                    <ChevronUp className="h-4 w-4 text-gray-500" />
+                    <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
                   ) : (
-                    <ChevronDown className="h-4 w-4 text-gray-500" />
+                    <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
                   )}
                 </button>
 
                 {showManualUtr && (
-                  <div className="space-y-3 border-t border-gray-200/70 px-4 pb-4 pt-3 dark:border-[#272A33]">
+                  <div className="space-y-2.5 border-t border-gray-100 px-3 pb-3 pt-2.5">
                     <div className="relative">
                       <input
                         type="text"
@@ -1916,23 +1952,23 @@ export function CheckoutModal({
                           }
                           if (errorMsg) setErrorMsg(null);
                         }}
-                        placeholder="Paste 12-digit UTR (auto-verifies live)"
+                        placeholder="Paste 12-digit UTR (auto-verifies)"
                         maxLength={32}
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 pr-10 font-mono text-sm font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-amber-500 focus:outline-none dark:border-[#343846] dark:bg-[#181A22] dark:text-white"
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 pr-9 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-gray-400 focus:outline-none"
                       />
                       {utrCheckState === 'checking' && (
-                        <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-600" />
+                        <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
                       )}
                     </div>
 
                     {utrCheckMessage && (
                       <div
-                        className={`rounded-xl px-3 py-2 text-[11px] font-medium leading-relaxed ${
+                        className={`rounded-lg px-2.5 py-1.5 text-[10px] font-medium leading-relaxed ${
                           utrCheckState === 'checking'
-                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300'
+                            ? 'bg-emerald-50 text-emerald-800'
                             : utrCheckState === 'not_found'
-                            ? 'bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200'
-                            : 'bg-red-50 text-red-800 dark:bg-red-500/15 dark:text-red-300'
+                            ? 'bg-amber-50 text-amber-900'
+                            : 'bg-red-50 text-red-800'
                         }`}
                       >
                         {utrCheckMessage}
@@ -1943,41 +1979,41 @@ export function CheckoutModal({
                       type="text"
                       value={payerNote}
                       onChange={(e) => setPayerNote(e.target.value)}
-                      placeholder="Your name / phone number on UPI app (optional)"
+                      placeholder="Your name / phone (optional)"
                       maxLength={120}
-                      className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs text-[#111827] focus:border-amber-500 focus:outline-none dark:border-[#343846] dark:bg-[#181A22] dark:text-white"
+                      className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] text-[#111827] focus:border-gray-400 focus:outline-none"
                     />
 
                     <ImageUploadField
-                      label="Payment Screenshot (optional)"
+                      label="Screenshot (optional)"
                       value={screenshotUrl}
                       onChange={setScreenshotUrl}
                       aspect="video"
                       maxWidth={680}
                       maxHeight={680}
                       maxBytes={110_000}
-                      helperText="Optional — helps admin verify faster if needed"
+                      helperText="Optional for manual check"
                     />
 
                     <button
                       type="submit"
                       disabled={utrCheckState === 'checking' || submittingPending}
-                      className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-60"
+                      className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#111827] text-[11px] font-bold text-white hover:bg-black disabled:opacity-60"
                     >
                       {utrCheckState === 'checking' ? (
                         <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Checking UTR in Gmail…
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Checking UTR…
                         </>
                       ) : utrCheckState === 'not_found' || utrCheckState === 'error' ? (
                         <>
-                          <RefreshCw className="h-4 w-4" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                           Retry UTR Check
                         </>
                       ) : (
                         <>
-                          <Lock className="h-4 w-4" />
-                          {canAutoPoll ? 'Verify UTR & Unlock' : 'Submit for Admin Approval'}
+                          <Lock className="h-3.5 w-3.5" />
+                          {canAutoPoll ? 'Verify UTR' : 'Submit for Approval'}
                         </>
                       )}
                     </button>
@@ -1987,9 +2023,9 @@ export function CheckoutModal({
                         type="button"
                         disabled={submittingPending}
                         onClick={() => void handleSaveAsPending()}
-                        className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-white text-xs font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-60 dark:border-amber-500/35 dark:bg-[#1A1C24] dark:text-amber-200"
+                        className="flex h-8 w-full cursor-pointer items-center justify-center rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-60"
                       >
-                        {submittingPending ? 'Saving…' : 'Still not found? Save as Pending for Admin'}
+                        {submittingPending ? 'Saving…' : 'Save as Pending for Admin'}
                       </button>
                     )}
                   </div>
@@ -1997,49 +2033,47 @@ export function CheckoutModal({
               </div>
 
               {errorMsg && (
-                <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
                   {errorMsg}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-                <span className="inline-flex items-center gap-1">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  100% Safe UPI Verification
-                </span>
-                <div className="flex items-center gap-3">
-                  {supportEmail && (
-                    <a
-                      href={`mailto:${supportEmail}`}
-                      className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      Email
-                    </a>
-                  )}
-                  {supportTelegram && (
-                    <a
-                      href={supportTelegram}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
-                    >
-                      Telegram
-                    </a>
-                  )}
-                  {whatsappHelpUrl && (
-                    <a
-                      href={whatsappHelpUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-                    >
-                      Need help? Contact Support
-                    </a>
-                  )}
-                </div>
+              {/* Minimal Footer */}
+              <div className="flex items-center justify-center gap-2 pt-0.5 text-[11px] text-gray-400">
+                {upiId && (
+                  <button
+                    type="button"
+                    onClick={handleCopyUpi}
+                    className="inline-flex cursor-pointer items-center gap-1 font-medium text-gray-500 hover:text-[#111827]"
+                  >
+                    {copiedUpi ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-500" />
+                        Copied UPI
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        Copy UPI ID
+                      </>
+                    )}
+                  </button>
+                )}
+                {upiId && supportHref && <span aria-hidden="true">·</span>}
+                {supportHref && (
+                  <a
+                    href={supportHref}
+                    target={supportHref.startsWith('mailto:') ? undefined : '_blank'}
+                    rel={supportHref.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+                    className="font-medium text-gray-500 hover:text-[#111827]"
+                  >
+                    Contact Support
+                  </a>
+                )}
               </div>
             </form>
           )}
+          </div>
         </div>
       </div>
     </div>

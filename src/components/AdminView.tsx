@@ -14,15 +14,19 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Globe,
   GraduationCap,
   Headphones,
   Link2,
   LogOut,
+  Mail,
   MessageCircle,
   Mic,
+  Phone,
   Plus,
   QrCode,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -79,6 +83,8 @@ import type {
   CategoryIconName,
   CouponRule,
   CourseItem,
+  HelplineCard,
+  HelplineCardIcon,
   OrderStatus,
   PaymentOrder,
   PaymentSettings,
@@ -745,8 +751,12 @@ export function AdminView({
     try {
       const ids = await fetchUserEnrollmentsAdmin(u.uid);
       setUserEnrolledIds(ids);
-    } catch {
+    } catch (err) {
       setUserEnrolledIds([]);
+      setUserActionMsg({
+        type: 'err',
+        text: formatReadableError(err, 'Could not load unlocked items.'),
+      });
     } finally {
       setLoadingUserEnrollments(false);
     }
@@ -2315,6 +2325,209 @@ export function AdminView({
                 onChange={(e) => setSettings({ ...settings, whatsappGroupUrl: e.target.value })}
                 className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
               />
+            </div>
+
+            {/* Helpline Square Boxes Editor (Logo + Link) */}
+            <div className="space-y-3.5 rounded-2xl border border-amber-200/80 bg-amber-50/35 p-4 dark:border-amber-500/25 dark:bg-amber-500/5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                    Helpline Square Boxes (Logo + Link)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-400">
+                    Only these clean square tiles appear in the Helpline / Support section. Upload a logo and paste a WhatsApp number, Telegram link, or email.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={(settings.helplineCards?.length || 0) >= 12}
+                  onClick={() => {
+                    const nextCard: HelplineCard = {
+                      id: `hl-${Date.now()}`,
+                      label: 'WhatsApp',
+                      subtitle: '',
+                      url: '',
+                      icon: 'whatsapp',
+                      logoUrl: '',
+                    };
+                    setSettings({
+                      ...settings,
+                      helplineCards: [...(settings.helplineCards || []), nextCard],
+                    });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-600 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Box
+                </button>
+              </div>
+
+              {(settings.helplineCards || []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-300/80 bg-white/70 px-4 py-5 text-center text-xs text-gray-500 dark:border-amber-500/25 dark:bg-[#12141A]/70 dark:text-gray-400">
+                  No custom square boxes added yet. Click <strong>Add Box</strong> to add WhatsApp, Telegram, Email, etc. (Until added, fallback boxes use the contact fields below.)
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {(settings.helplineCards || []).map((card, idx) => {
+                    const updateCard = (patch: Partial<HelplineCard>) => {
+                      const next = [...(settings.helplineCards || [])];
+                      next[idx] = { ...next[idx], ...patch };
+                      setSettings({ ...settings, helplineCards: next });
+                    };
+                    const moveCard = (dir: -1 | 1) => {
+                      const next = [...(settings.helplineCards || [])];
+                      const target = idx + dir;
+                      if (target < 0 || target >= next.length) return;
+                      [next[idx], next[target]] = [next[target], next[idx]];
+                      setSettings({ ...settings, helplineCards: next });
+                    };
+                    const removeCard = () => {
+                      const next = (settings.helplineCards || []).filter((_, i) => i !== idx);
+                      setSettings({ ...settings, helplineCards: next });
+                    };
+                    const FallbackIcon =
+                      card.icon === 'telegram'
+                        ? Send
+                        : card.icon === 'email'
+                        ? Mail
+                        : card.icon === 'phone'
+                        ? Phone
+                        : card.icon === 'support'
+                        ? Headphones
+                        : card.icon === 'globe'
+                        ? Globe
+                        : MessageCircle;
+
+                    return (
+                      <div
+                        key={card.id || idx}
+                        className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xs dark:border-[#2C2F3A] dark:bg-[#12141A]"
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 text-amber-600 dark:border-[#343846] dark:bg-[#1B1E27]">
+                              {card.logoUrl ? (
+                                <img
+                                  src={card.logoUrl}
+                                  alt={card.label || 'Logo'}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <FallbackIcon className="h-4 w-4" />
+                              )}
+                            </span>
+                            <span className="text-xs font-bold text-[#111827] dark:text-white">
+                              Box #{idx + 1}: {card.label || 'Untitled'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => moveCard(-1)}
+                              disabled={idx === 0}
+                              title="Move up"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300 dark:hover:bg-[#1F2330]"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveCard(1)}
+                              disabled={idx === (settings.helplineCards?.length || 0) - 1}
+                              title="Move down"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300 dark:hover:bg-[#1F2330]"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={removeCard}
+                              title="Remove box"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/15"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                              Title / Label
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={40}
+                              placeholder="e.g. WhatsApp"
+                              value={card.label}
+                              onChange={(e) => updateCard({ label: e.target.value })}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                              Subtitle (optional)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={48}
+                              placeholder="e.g. Fast reply"
+                              value={card.subtitle || ''}
+                              onChange={(e) => updateCard({ subtitle: e.target.value })}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                              Link / Number / Email
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={320}
+                              placeholder="e.g. https://wa.me/91..., https://t.me/..., or mail@site.com"
+                              value={card.url}
+                              onChange={(e) => updateCard({ url: e.target.value })}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                              Fallback Icon
+                            </label>
+                            <select
+                              value={card.icon || 'whatsapp'}
+                              onChange={(e) =>
+                                updateCard({ icon: e.target.value as HelplineCardIcon })
+                              }
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
+                            >
+                              <option value="whatsapp">WhatsApp</option>
+                              <option value="telegram">Telegram</option>
+                              <option value="email">Email</option>
+                              <option value="phone">Phone / Call</option>
+                              <option value="support">Support Headset</option>
+                              <option value="globe">Website / Other</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="mt-3">
+                          <ImageUploadField
+                            label="Box Logo Image (optional square icon)"
+                            value={card.logoUrl || ''}
+                            onChange={(logoUrl) => updateCard({ logoUrl })}
+                            aspect="square"
+                            maxWidth={160}
+                            maxHeight={160}
+                            maxBytes={35_000}
+                            helperText="Square PNG/JPG/WebP logo shown inside this box."
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Direct Student Contact Options */}

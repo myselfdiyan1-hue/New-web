@@ -99,6 +99,7 @@
         "contactWhatsapp": { "type": "string", "maxLength": 20 },
         "contactEmail": { "type": "string", "maxLength": 120 },
         "contactTelegramUrl": { "type": "string", "maxLength": 300 },
+        "helplineCards": { "type": "array", "description": "Customizable square helpline contact tiles with optional uploaded logo (max 12)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["aboutText", "helplinePrimary", "updatedAt"]
