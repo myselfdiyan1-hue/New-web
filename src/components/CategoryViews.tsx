@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   Clock,
   Filter,
+  Mail,
   MessageCircle,
   Phone,
+  Send,
   ShoppingCart,
   Trophy,
 } from 'lucide-react';
@@ -351,42 +353,119 @@ export function CategoryViews({
                   { number: siteSettings.helplineTertiary, label: 'Call Support' },
                 ]
                   .filter((item) => item.number && item.number.trim().length > 0)
-                  .map((item) => (
-                  <div
-                    key={item.number}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-gray-50/70 px-4 py-3 dark:border-[#272A33] dark:bg-[#14161B]"
-                  >
-                    <div>
-                      <p className="text-lg font-extrabold tracking-wide tabular-nums text-[#111827] dark:text-white">
-                        {item.number}
-                      </p>
-                      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                        {item.label}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`tel:+91${item.number}`}
-                        className="flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white transition-colors hover:bg-gray-800 dark:bg-white dark:text-[#111827]"
+                  .map((item) => {
+                    const digits = item.number.replace(/[^0-9]/g, '');
+                    const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                    const telHref = digits.length === 10 ? `tel:+91${digits}` : `tel:+${digits}`;
+                    return (
+                      <div
+                        key={`${item.number}-${item.label}`}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-gray-50/70 px-4 py-3 dark:border-[#272A33] dark:bg-[#14161B]"
                       >
-                        <Phone className="h-3.5 w-3.5" />
-                        Call
-                      </a>
-                      {item.label.includes('WhatsApp') && (
+                        <div>
+                          <p className="text-lg font-extrabold tracking-wide tabular-nums text-[#111827] dark:text-white">
+                            {item.number}
+                          </p>
+                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                            {item.label}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={telHref}
+                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white transition-colors hover:bg-gray-800 dark:bg-white dark:text-[#111827]"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            Call
+                          </a>
+                          {item.label.includes('WhatsApp') && (
+                            <a
+                              href={`https://wa.me/${waDigits}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              WhatsApp
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              {/* Direct Student Contact Channels */}
+              {(siteSettings.contactWhatsapp?.trim() ||
+                siteSettings.contactEmail?.trim() ||
+                siteSettings.contactTelegramUrl?.trim() ||
+                siteSettings.whatsappGroupUrl?.trim()) && (
+                <div className="mt-5 border-t border-gray-100 pt-4 dark:border-[#272A33]">
+                  <p className="mb-3 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Direct Contact Options
+                  </p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {siteSettings.contactWhatsapp?.trim() && (() => {
+                      const digits = siteSettings.contactWhatsapp.replace(/[^0-9]/g, '');
+                      const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                      if (!waDigits) return null;
+                      return (
                         <a
-                          href={`https://wa.me/91${item.number}`}
+                          href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
+                            `Hello ${siteSettings.siteName || 'Support'}, I need help.`
+                          )}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                          className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
                         >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          WhatsApp
+                          <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span className="min-w-0 flex-1 truncate">Chat on WhatsApp</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
                         </a>
-                      )}
-                    </div>
+                      );
+                    })()}
+
+                    {siteSettings.contactEmail?.trim() && (
+                      <a
+                        href={`mailto:${siteSettings.contactEmail.trim()}`}
+                        className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs font-bold text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200"
+                      >
+                        <Mail className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <span className="min-w-0 flex-1 truncate">
+                          {siteSettings.contactEmail.trim()}
+                        </span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </a>
+                    )}
+
+                    {siteSettings.contactTelegramUrl?.trim() && (
+                      <a
+                        href={siteSettings.contactTelegramUrl.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-3 text-xs font-bold text-sky-900 transition-colors hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200"
+                      >
+                        <Send className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <span className="min-w-0 flex-1 truncate">Contact on Telegram</span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </a>
+                    )}
+
+                    {siteSettings.whatsappGroupUrl?.trim() && (
+                      <a
+                        href={siteSettings.whatsappGroupUrl.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <span className="min-w-0 flex-1 truncate">Join Official WhatsApp Group</span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </a>
+                    )}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
             </section>
           )}
 

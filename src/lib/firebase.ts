@@ -184,6 +184,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   helplinePrimary: '6295716501',
   helplineSecondary: '',
   helplineTertiary: '',
+  contactWhatsapp: '',
+  contactEmail: '',
+  contactTelegramUrl: '',
 };
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -195,7 +198,14 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   qrLogoUrl: '',
   autoVerifyEnabled: true,
   verifyEndpointUrl: '',
+  successTickColor: '#10b981',
 };
+
+function sanitizeHexColor(value: string | undefined, fallback = '#10b981'): string {
+  const trimmed = (value || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
+  return fallback;
+}
 
 function nowLabel(): string {
   return new Date().toLocaleString('en-IN', {
@@ -700,6 +710,9 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
       helplinePrimary: String(data.helplinePrimary || DEFAULT_SITE_SETTINGS.helplinePrimary),
       helplineSecondary: String(data.helplineSecondary || ''),
       helplineTertiary: String(data.helplineTertiary || ''),
+      contactWhatsapp: String(data.contactWhatsapp || ''),
+      contactEmail: String(data.contactEmail || ''),
+      contactTelegramUrl: String(data.contactTelegramUrl || ''),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -714,6 +727,10 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
       throw new Error('Helpline 1 must be at least 6 digits.');
     }
     const cleanAbout = (settings.aboutText || '').trim().slice(0, 600);
+    const cleanContactEmail = (settings.contactEmail || '').trim().slice(0, 120);
+    if (cleanContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContactEmail)) {
+      throw new Error('Support email address looks invalid.');
+    }
     await setDoc(doc(db, 'settings', 'site'), {
       siteName: (settings.siteName || 'Website').trim().slice(0, 60),
       logoUrl: sanitizeImageUrl(settings.logoUrl, 140000),
@@ -723,6 +740,9 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
       helplinePrimary: cleanPrimary,
       helplineSecondary: (settings.helplineSecondary || '').trim().slice(0, 20),
       helplineTertiary: (settings.helplineTertiary || '').trim().slice(0, 20),
+      contactWhatsapp: (settings.contactWhatsapp || '').trim().slice(0, 20),
+      contactEmail: cleanContactEmail,
+      contactTelegramUrl: sanitizeHttpUrl(settings.contactTelegramUrl, 300),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -747,6 +767,10 @@ export async function fetchPaymentSettings(): Promise<PaymentSettings | null> {
       qrLogoUrl: String(data.qrLogoUrl || ''),
       autoVerifyEnabled: data.autoVerifyEnabled !== false,
       verifyEndpointUrl: String(data.verifyEndpointUrl || ''),
+      successTickColor: sanitizeHexColor(
+        typeof data.successTickColor === 'string' ? data.successTickColor : undefined,
+        '#10b981'
+      ),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -765,6 +789,7 @@ export async function savePaymentSettingsAdmin(settings: PaymentSettings): Promi
       qrLogoUrl: sanitizeImageUrl(settings.qrLogoUrl, 140000),
       autoVerifyEnabled: Boolean(settings.autoVerifyEnabled),
       verifyEndpointUrl: sanitizeHttpUrl(settings.verifyEndpointUrl, 300),
+      successTickColor: sanitizeHexColor(settings.successTickColor, '#10b981'),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

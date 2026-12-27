@@ -180,6 +180,7 @@ export function AdminView({
   const [userEnrolledIds, setUserEnrolledIds] = useState<string[]>([]);
   const [loadingUserEnrollments, setLoadingUserEnrollments] = useState(false);
   const [grantCourseId, setGrantCourseId] = useState('');
+  const [userActionMsg, setUserActionMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingUser, setSavingUser] = useState(false);
   const [userBusy, setUserBusy] = useState(false);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
@@ -737,6 +738,7 @@ export function AdminView({
     setUserNameDraft(u.name);
     setUserRoleDraft(u.role);
     setGrantCourseId('');
+    setUserActionMsg(null);
     setConfirmDeleteUser(false);
     setUserEnrolledIds([]);
     setLoadingUserEnrollments(true);
@@ -755,6 +757,7 @@ export function AdminView({
     if (!editingUser) return;
     setSavingUser(true);
     setErrorMsg(null);
+    setUserActionMsg(null);
     try {
       await updateUserAdmin(editingUser.uid, {
         name: userNameDraft.trim() || editingUser.name,
@@ -762,7 +765,9 @@ export function AdminView({
         enrolledCount: userEnrolledIds.length,
       });
       await loadAdminData();
-      onNotify(`Updated user ${userNameDraft.trim() || editingUser.name}`);
+      const msg = `Updated user ${userNameDraft.trim() || editingUser.name}`;
+      onNotify(msg);
+      setUserActionMsg({ type: 'ok', text: msg });
       setEditingUser((prev) =>
         prev
           ? {
@@ -774,7 +779,9 @@ export function AdminView({
           : null
       );
     } catch (err) {
-      setErrorMsg(formatReadableError(err, 'Failed to update user.'));
+      const readable = formatReadableError(err, 'Failed to update user.');
+      setErrorMsg(readable);
+      setUserActionMsg({ type: 'err', text: readable });
     } finally {
       setSavingUser(false);
     }
@@ -784,6 +791,7 @@ export function AdminView({
     if (!editingUser || !grantCourseId) return;
     setUserBusy(true);
     setErrorMsg(null);
+    setUserActionMsg(null);
     try {
       await saveUserEnrollment(editingUser.uid, grantCourseId);
       const next = Array.from(new Set([...userEnrolledIds, grantCourseId]));
@@ -793,11 +801,16 @@ export function AdminView({
         role: userRoleDraft,
         enrolledCount: next.length,
       });
+      const grantedTitle = courses.find((c) => c.id === grantCourseId)?.title || 'item';
       setGrantCourseId('');
       await loadAdminData();
-      onNotify('Access granted to user!');
+      const msg = `Granted access to "${grantedTitle}"!`;
+      onNotify(msg);
+      setUserActionMsg({ type: 'ok', text: msg });
     } catch (err) {
-      setErrorMsg(formatReadableError(err, 'Failed to grant access.'));
+      const readable = formatReadableError(err, 'Failed to grant access.');
+      setErrorMsg(readable);
+      setUserActionMsg({ type: 'err', text: readable });
     } finally {
       setUserBusy(false);
     }
@@ -807,6 +820,7 @@ export function AdminView({
     if (!editingUser) return;
     setUserBusy(true);
     setErrorMsg(null);
+    setUserActionMsg(null);
     try {
       await removeUserEnrollmentAdmin(editingUser.uid, courseId);
       const next = userEnrolledIds.filter((id) => id !== courseId);
@@ -816,10 +830,15 @@ export function AdminView({
         role: userRoleDraft,
         enrolledCount: next.length,
       });
+      const removedTitle = courses.find((c) => c.id === courseId)?.title || 'item';
       await loadAdminData();
-      onNotify('Access revoked');
+      const msg = `Removed access to "${removedTitle}".`;
+      onNotify(msg);
+      setUserActionMsg({ type: 'ok', text: msg });
     } catch (err) {
-      setErrorMsg(formatReadableError(err, 'Failed to revoke access.'));
+      const readable = formatReadableError(err, 'Failed to remove access.');
+      setErrorMsg(readable);
+      setUserActionMsg({ type: 'err', text: readable });
     } finally {
       setUserBusy(false);
     }
@@ -1561,6 +1580,84 @@ export function AdminView({
                   helperText="Square logo shown cleanly inside the middle of the QR code"
                 />
 
+                {/* Payment Success Tick Mark Color */}
+                <div className="space-y-2.5 border-t border-amber-100 pt-4 dark:border-[#2C2A22]">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                      Success Screen Tick Mark Color
+                    </p>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Shown inside the white Payment Successful screen after auto-verification
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { hex: '#10b981', name: 'Emerald' },
+                      { hex: '#22c55e', name: 'Green' },
+                      { hex: '#2563eb', name: 'Blue' },
+                      { hex: '#0d9488', name: 'Teal' },
+                      { hex: '#7c3aed', name: 'Violet' },
+                      { hex: '#f59e0b', name: 'Amber' },
+                      { hex: '#e11d48', name: 'Rose' },
+                    ].map((preset) => {
+                      const currentHex = (paymentSettings.successTickColor || '#10b981').toLowerCase();
+                      const active = currentHex === preset.hex;
+                      return (
+                        <button
+                          key={preset.hex}
+                          type="button"
+                          onClick={() =>
+                            setPaymentSettings({ ...paymentSettings, successTickColor: preset.hex })
+                          }
+                          title={preset.name}
+                          className={`flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-semibold transition-all ${
+                            active
+                              ? 'border-[#111827] bg-gray-100 ring-2 ring-amber-400/50 dark:border-white dark:bg-[#232630]'
+                              : 'border-gray-200 hover:border-gray-300 dark:border-[#2C2F3A]'
+                          }`}
+                        >
+                          <span
+                            style={{ backgroundColor: preset.hex }}
+                            className="h-4 w-4 rounded-full"
+                          />
+                          <span className="text-[#111827] dark:text-gray-200">{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <input
+                      type="color"
+                      aria-label="Pick custom tick mark color"
+                      value={
+                        /^#[0-9a-fA-F]{6}$/.test((paymentSettings.successTickColor || '').trim())
+                          ? paymentSettings.successTickColor
+                          : '#10b981'
+                      }
+                      onChange={(e) =>
+                        setPaymentSettings({
+                          ...paymentSettings,
+                          successTickColor: e.target.value.toLowerCase(),
+                        })
+                      }
+                      className="h-10 w-12 cursor-pointer rounded-lg border border-gray-300 bg-white p-0.5 dark:border-[#343846] dark:bg-[#12141A]"
+                    />
+                    <input
+                      type="text"
+                      maxLength={7}
+                      value={paymentSettings.successTickColor || '#10b981'}
+                      onChange={(e) =>
+                        setPaymentSettings({ ...paymentSettings, successTickColor: e.target.value })
+                      }
+                      placeholder="#10b981"
+                      className="w-32 rounded-xl border border-gray-300 bg-white px-3 py-2 font-mono text-xs font-semibold text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Custom HEX color
+                    </span>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={savingPayment}
@@ -1572,29 +1669,70 @@ export function AdminView({
               </div>
             </div>
 
-            {/* Live Branded QR Preview */}
-            <div className="lg:col-span-5">
-              <div className="sticky top-24 rounded-2xl border border-amber-200/80 bg-white p-6 text-center dark:border-[#2C2A22] dark:bg-[#17181D]">
-                <p className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Live Checkout QR Preview
-                </p>
-                <h3 className="mt-1 text-base font-extrabold text-[#111827] dark:text-white">
-                  {paymentSettings.payeeName || settings.siteName}
-                </h3>
-                <p className="mb-4 font-mono text-xs text-gray-500 dark:text-gray-400">
-                  {paymentSettings.upiId || 'yourname@fam'}
-                </p>
+            {/* Live Branded QR & Success Screen Preview */}
+            <div className="space-y-4 lg:col-span-5">
+              <div className="sticky top-24 space-y-4">
+                <div className="rounded-2xl border border-amber-200/80 bg-white p-6 text-center dark:border-[#2C2A22] dark:bg-[#17181D]">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    Live Checkout QR Preview
+                  </p>
+                  <h3 className="mt-1 text-base font-extrabold text-[#111827] dark:text-white">
+                    {paymentSettings.payeeName || settings.siteName}
+                  </h3>
+                  <p className="mb-4 font-mono text-xs text-gray-500 dark:text-gray-400">
+                    {paymentSettings.upiId || 'yourname@fam'}
+                  </p>
 
-                <StyledQrCode
-                  value={previewUpiUri}
-                  theme={paymentSettings.qrTheme}
-                  style={paymentSettings.qrStyle}
-                  logoUrl={paymentSettings.qrLogoUrl}
-                  size={220}
-                  showDownload
-                  downloadFileName="branded-upi-qr-preview.png"
-                  caption="Scannable NPCI UPI QR · Sample ₹99"
-                />
+                  <StyledQrCode
+                    value={previewUpiUri}
+                    theme={paymentSettings.qrTheme}
+                    style={paymentSettings.qrStyle}
+                    logoUrl={paymentSettings.qrLogoUrl}
+                    size={220}
+                    showDownload
+                    downloadFileName="branded-upi-qr-preview.png"
+                    caption="Scannable NPCI UPI QR · Sample ₹99"
+                  />
+                </div>
+
+                {/* Live Mini Preview of Pure-White Success Screen */}
+                {(() => {
+                  const previewTick = /^#[0-9a-fA-F]{6}$/.test(
+                    (paymentSettings.successTickColor || '').trim()
+                  )
+                    ? (paymentSettings.successTickColor || '#10b981').trim()
+                    : '#10b981';
+                  return (
+                    <div className="rounded-2xl border border-gray-200 bg-white p-5 text-center shadow-sm">
+                      <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                        Success Screen Preview
+                      </p>
+                      <div
+                        style={{
+                          backgroundColor: previewTick,
+                          boxShadow: `0 10px 22px -6px ${previewTick}88`,
+                        }}
+                        className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white"
+                      >
+                        <Check className="h-8 w-8" strokeWidth={3.2} />
+                      </div>
+                      <p className="mt-3 text-base font-extrabold text-[#111827]">
+                        Payment Successful!
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-500">Thank you for your payment</p>
+                      <span
+                        style={{
+                          color: previewTick,
+                          backgroundColor: `${previewTick}1A`,
+                        }}
+                        className="mt-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                      >
+                        <Check className="h-3 w-3" strokeWidth={3} />
+                        Payment received
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </form>
@@ -1803,10 +1941,10 @@ export function AdminView({
                         <button
                           type="button"
                           onClick={() => openEditUserModal(u)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          View / Edit
+                          Grant / Remove
                         </button>
                       </div>
                     </div>
@@ -2168,14 +2306,74 @@ export function AdminView({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                Official WhatsApp Group URL
+                Official WhatsApp Group URL (for students to join group)
               </label>
               <input
                 type="url"
+                placeholder="https://chat.whatsapp.com/..."
                 value={settings.whatsappGroupUrl}
                 onChange={(e) => setSettings({ ...settings, whatsappGroupUrl: e.target.value })}
                 className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
               />
+            </div>
+
+            {/* Direct Student Contact Options */}
+            <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-500/25 dark:bg-emerald-500/5">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                  Direct Student Contact Options
+                </h3>
+                <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-400">
+                  Shown as clickable chat/email/Telegram buttons in Helpline/Support and Checkout so students can message you directly.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Direct WhatsApp Chat Number
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    placeholder="e.g. 6295716501"
+                    value={settings.contactWhatsapp || ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, contactWhatsapp: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Support Email Address
+                  </label>
+                  <input
+                    type="email"
+                    maxLength={120}
+                    placeholder="e.g. support@yoursite.com"
+                    value={settings.contactEmail || ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, contactEmail: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Telegram Support Link (optional)
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={300}
+                    placeholder="https://t.me/yourusername"
+                    value={settings.contactTelegramUrl || ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, contactTelegramUrl: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -2739,8 +2937,100 @@ export function AdminView({
                 </div>
               </div>
 
+              {/* Inline Action Feedback Banner */}
+              {userActionMsg && (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
+                    userActionMsg.type === 'ok'
+                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200'
+                      : 'border border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300'
+                  }`}
+                >
+                  {userActionMsg.text}
+                </div>
+              )}
+
+              {/* Grant / Remove Unlocked Courses & PDFs (front and center!) */}
+              <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-500/25 dark:bg-emerald-500/5">
+                <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                  Grant / Remove PDFs &amp; Courses ({userEnrolledIds.length} unlocked)
+                </h3>
+                <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-400">
+                  Instantly unlock any item for free or remove access from this student.
+                </p>
+
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <select
+                    value={grantCourseId}
+                    onChange={(e) => setGrantCourseId(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  >
+                    <option value="">Select PDF or course to grant…</option>
+                    {courses
+                      .filter((c) => !userEnrolledIds.includes(c.id))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {isPdfProduct(c) ? '[PDF] ' : '[Course] '}
+                          {c.title}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!grantCourseId || userBusy}
+                    onClick={handleGrantCourse}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {userBusy ? 'Working…' : 'Grant Access'}
+                  </button>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {loadingUserEnrollments ? (
+                    <p className="text-xs text-gray-500">Loading unlocked items…</p>
+                  ) : userEnrolledIds.length === 0 ? (
+                    <p className="rounded-xl bg-white/80 px-3 py-3 text-center text-xs text-gray-500 dark:bg-[#141518] dark:text-gray-400">
+                      No unlocked PDFs or courses yet.
+                    </p>
+                  ) : (
+                    userEnrolledIds.map((cid) => {
+                      const matched = courses.find((c) => c.id === cid);
+                      const isPdf = matched ? isPdfProduct(matched) : false;
+                      return (
+                        <div
+                          key={cid}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-white px-3 py-2.5 text-xs dark:border-[#272A33] dark:bg-[#141518]"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#111827] dark:text-white">
+                              {matched ? matched.title : cid}
+                            </p>
+                            <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                              {isPdf ? 'Unlocked PDF' : 'Enrolled Course'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={userBusy}
+                            onClick={() => handleRevokeCourse(cid)}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-600 hover:bg-red-100 disabled:opacity-50 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Remove
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
               {/* Edit Name & Role */}
-              <form onSubmit={handleSaveUser} className="space-y-3">
+              <form onSubmit={handleSaveUser} className="space-y-3 border-t border-gray-100 pt-4 dark:border-[#272A33]">
+                <h3 className="text-sm font-bold text-[#111827] dark:text-white">
+                  Profile Details
+                </h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
@@ -2778,77 +3068,6 @@ export function AdminView({
                   {savingUser ? 'Saving…' : 'Save User Changes'}
                 </button>
               </form>
-
-              {/* Grant / Revoke Unlocked Courses & PDFs */}
-              <div className="border-t border-gray-100 pt-4 dark:border-[#272A33]">
-                <h3 className="text-sm font-bold text-[#111827] dark:text-white">
-                  Unlocked PDFs &amp; Courses ({userEnrolledIds.length})
-                </h3>
-
-                <div className="mt-2.5 flex gap-2">
-                  <select
-                    value={grantCourseId}
-                    onChange={(e) => setGrantCourseId(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  >
-                    <option value="">Select PDF or course to unlock…</option>
-                    {courses
-                      .filter((c) => !userEnrolledIds.includes(c.id))
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {isPdfProduct(c) ? '[PDF] ' : '[Course] '}
-                          {c.title}
-                        </option>
-                      ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!grantCourseId || userBusy}
-                    onClick={handleGrantCourse}
-                    className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    Grant
-                  </button>
-                </div>
-
-                <div className="mt-3 space-y-2">
-                  {loadingUserEnrollments ? (
-                    <p className="text-xs text-gray-500">Loading unlocked items…</p>
-                  ) : userEnrolledIds.length === 0 ? (
-                    <p className="rounded-xl bg-gray-50 px-3 py-3 text-center text-xs text-gray-500 dark:bg-[#141518] dark:text-gray-400">
-                      No unlocked PDFs or courses yet.
-                    </p>
-                  ) : (
-                    userEnrolledIds.map((cid) => {
-                      const matched = courses.find((c) => c.id === cid);
-                      const isPdf = matched ? isPdfProduct(matched) : false;
-                      return (
-                        <div
-                          key={cid}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-gray-50/70 px-3 py-2 text-xs dark:border-[#272A33] dark:bg-[#141518]"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-[#111827] dark:text-white">
-                              {matched ? matched.title : cid}
-                            </p>
-                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                              {isPdf ? 'Purchased PDF' : 'Enrolled'}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={userBusy}
-                            onClick={() => handleRevokeCourse(cid)}
-                            className="shrink-0 cursor-pointer rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:text-red-400"
-                          >
-                            Revoke
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
 
               {/* Matching Orders */}
               {(() => {

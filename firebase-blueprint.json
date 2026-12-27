@@ -96,13 +96,16 @@
         "helplinePrimary": { "type": "string", "minLength": 6, "maxLength": 20 },
         "helplineSecondary": { "type": "string", "maxLength": 20 },
         "helplineTertiary": { "type": "string", "maxLength": 20 },
+        "contactWhatsapp": { "type": "string", "maxLength": 20 },
+        "contactEmail": { "type": "string", "maxLength": 120 },
+        "contactTelegramUrl": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["aboutText", "helplinePrimary", "updatedAt"]
     },
     "PaymentSettings": {
       "title": "PaymentSettings",
-      "description": "Public checkout UPI configuration, QR theme/style/logo, and Netlify auto-verify endpoint URL.",
+      "description": "Public checkout UPI configuration, QR theme/style/logo, success tick mark color, and Netlify auto-verify endpoint URL.",
       "type": "object",
       "properties": {
         "upiId": { "type": "string", "maxLength": 120 },
@@ -113,6 +116,7 @@
         "qrLogoUrl": { "type": "string", "maxLength": 140000 },
         "autoVerifyEnabled": { "type": "boolean" },
         "verifyEndpointUrl": { "type": "string", "maxLength": 300 },
+        "successTickColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["upiId", "payeeName", "qrTheme", "qrStyle", "autoVerifyEnabled", "updatedAt"]

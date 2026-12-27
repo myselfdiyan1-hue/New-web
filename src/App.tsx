@@ -667,6 +667,7 @@ export default function App() {
       <CheckoutModal
         payload={checkoutPayload}
         paymentSettings={paymentSettings}
+        siteSettings={siteSettings}
         siteName={siteSettings.siteName}
         user={activeUser}
         onOpenAuth={() => setAuthOpen(true)}

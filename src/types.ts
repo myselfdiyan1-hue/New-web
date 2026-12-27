@@ -155,6 +155,9 @@ export interface SiteSettings {
   helplinePrimary: string;
   helplineSecondary: string;
   helplineTertiary: string;
+  contactWhatsapp?: string;
+  contactEmail?: string;
+  contactTelegramUrl?: string;
 }
 
 export type QrTheme = 'amber' | 'obsidian' | 'emerald' | 'indigo' | 'crimson' | 'sunset';
@@ -169,6 +172,7 @@ export interface PaymentSettings {
   qrLogoUrl: string;
   autoVerifyEnabled: boolean;
   verifyEndpointUrl: string;
+  successTickColor?: string;
 }
 
 export interface AdminPaymentSecrets {

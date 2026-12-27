@@ -236,6 +236,9 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       user: gmailUser,
       pass: gmailAppPassword,
     },
+    connectionTimeout: 8000,
+    greetingTimeout: 6000,
+    socketTimeout: 12000,
     logger: false,
   });
 
@@ -244,10 +247,76 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     await client.connect();
     lock = await client.getMailboxLock('INBOX');
 
-    const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    // Narrow search window for auto-polling so IMAP responds fast while tolerating clock skew
+    const now = Date.now();
+    const lookbackMs = hasUtr
+      ? 48 * 60 * 60 * 1000
+      : Math.min(24 * 60 * 60 * 1000, Math.max(6 * 60 * 60 * 1000, now - startedAt + 2 * 60 * 60 * 1000));
+    const since = new Date(now - lookbackMs);
+
     const rawUids = await client.search({ since }, { uid: true });
     const uids = Array.isArray(rawUids) ? rawUids : [];
-    const recentUids = uids.slice(-45).reverse();
+    const maxScan = hasUtr ? 40 : 25;
+    const recentUids = uids.slice(-maxScan);
+
+    if (recentUids.length === 0) {
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({
+          status: 'pending',
+          orderRef: hasOrderRef ? orderRef : undefined,
+          utr: hasUtr ? utr : undefined,
+          message: hasUtr
+            ? 'Payment email not received yet. Saved as pending for quick admin approval or retry shortly.'
+            : 'Waiting for payment email…',
+        }),
+      };
+    }
+
+    // Stage 1: Fetch lightweight envelope metadata for all recent UIDs in ONE fast round trip
+    const paymentHintRe =
+      /fam|upi|paid|receiv|credit|payment|inr|rs\.?|₹|utr|rrn|paytm|phonepe|gpay|google\s*pay|bhim|bank|alert|transaction/i;
+
+    interface MetaCandidate {
+      uid: number;
+      dateMs: number;
+      likelyPayment: boolean;
+      size: number;
+    }
+    const metas: MetaCandidate[] = [];
+    for await (const item of client.fetch(
+      recentUids.join(','),
+      { envelope: true, internalDate: true, size: true },
+      { uid: true }
+    )) {
+      const subject = item.envelope?.subject || '';
+      const fromText = (item.envelope?.from || [])
+        .map((a) => `${a.name || ''} ${a.address || ''}`)
+        .join(' ');
+      const dateMs =
+        item.internalDate instanceof Date
+          ? item.internalDate.getTime()
+          : item.envelope?.date instanceof Date
+          ? item.envelope.date.getTime()
+          : 0;
+      const size = typeof item.size === 'number' ? item.size : 0;
+      const likelyPayment = paymentHintRe.test(`${subject} ${fromText}`);
+      metas.push({ uid: item.uid, dateMs, likelyPayment, size });
+    }
+
+    // Prioritize payment-looking emails newest-first; for auto-poll skip old/huge unrelated newsletters
+    const freshThreshold = startedAt - 5 * 60 * 1000;
+    const candidates = metas
+      .filter((m) => {
+        if (m.size > 350_000) return false;
+        if (hasUtr) return true;
+        return m.likelyPayment || m.dateMs === 0 || m.dateMs >= freshThreshold;
+      })
+      .sort((a, b) => {
+        if (a.likelyPayment !== b.likelyPayment) return a.likelyPayment ? -1 : 1;
+        return b.dateMs - a.dateMs || b.uid - a.uid;
+      });
 
     // Two-pass check when polling by orderRef so an exact Order ID match always wins over amount-only
     let fallbackFreshMatch: { extractedUtr: string; emailDateMs: number } | null = null;
@@ -257,9 +326,9 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       matchBy: 'utr' | 'order_ref';
     } | null = null;
 
-    for (const uid of recentUids) {
+    for (const meta of candidates) {
       const msg = await client.fetchOne(
-        String(uid),
+        String(meta.uid),
         { source: true, internalDate: true },
         { uid: true }
       );
@@ -283,7 +352,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
 
       const emailDateMs =
         parsed.date?.getTime() ||
-        (msg.internalDate instanceof Date ? msg.internalDate.getTime() : 0);
+        (msg.internalDate instanceof Date ? msg.internalDate.getTime() : meta.dateMs);
 
       const exactAmount = amountMatches(combined, amount);
 

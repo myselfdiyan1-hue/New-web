@@ -182,15 +182,68 @@
   animation: subtleGlow 3.2s ease-in-out infinite;
 }
 
+@keyframes successTickPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes successTickRing {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@keyframes successCheckDraw {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-success-pop {
+  animation: successTickPop 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-success-ring {
+  animation: successTickRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-check-draw {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: successCheckDraw 420ms 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
   .animate-fade-in,
   .animate-drawer-in,
   .animate-card-rise,
   .animate-ambient,
-  .glow-accent {
+  .glow-accent,
+  .animate-success-pop,
+  .animate-success-ring,
+  .animate-check-draw {
     animation: none;
     opacity: 1;
+    stroke-dashoffset: 0;
   }
   .btn-yellow:hover::after {
     animation: none;

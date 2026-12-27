@@ -38,6 +38,7 @@ import type {
   MockTestItem,
   PaymentOrder,
   PaymentSettings,
+  SiteSettings,
   Testimonial,
   UserSession,
 } from '../types';
@@ -736,6 +737,7 @@ export function ReviewModal({
 interface CheckoutModalProps {
   payload: CheckoutPayload | null;
   paymentSettings?: PaymentSettings;
+  siteSettings?: SiteSettings;
   siteName?: string;
   user?: UserSession | null;
   onOpenAuth?: () => void;
@@ -770,6 +772,7 @@ function buildSummaryTitle(courses: CourseItem[]): string {
 export function CheckoutModal({
   payload,
   paymentSettings = DEFAULT_PAYMENT_SETTINGS,
+  siteSettings,
   siteName = 'Friendly Learning',
   user,
   onOpenAuth,
@@ -816,7 +819,18 @@ export function CheckoutModal({
 
   const upiId = paymentSettings.upiId.trim();
   const payeeName = paymentSettings.payeeName.trim() || siteName;
-  const supportPhone = paymentSettings.supportMobile.replace(/[^0-9]/g, '');
+  const rawSupportContact =
+    paymentSettings.supportMobile ||
+    siteSettings?.contactWhatsapp ||
+    siteSettings?.helplinePrimary ||
+    '';
+  const supportDigits = rawSupportContact.replace(/[^0-9]/g, '');
+  const supportPhone = supportDigits.length === 10 ? `91${supportDigits}` : supportDigits;
+  const supportEmail = (siteSettings?.contactEmail || '').trim();
+  const supportTelegram = (siteSettings?.contactTelegramUrl || '').trim();
+  const tickColor = /^#[0-9a-fA-F]{6}$/.test((paymentSettings.successTickColor || '').trim())
+    ? (paymentSettings.successTickColor || '#10b981').trim()
+    : '#10b981';
   const endpoint = (paymentSettings.verifyEndpointUrl || '').trim();
   const receiptEndpoint = /\/verify-payment\/?$/i.test(endpoint)
     ? endpoint.replace(/\/verify-payment\/?$/i, '/send-receipt')
@@ -1113,17 +1127,17 @@ export function CheckoutModal({
     checkAutoPaymentRef.current = checkAutoPayment;
   }, [checkAutoPayment]);
 
-  // Stable 4-second polling + immediate check on returning from GPay/PhonePe/FamPay
+  // Fast 2.5-second polling + immediate check on returning from GPay/PhonePe/FamPay
   useEffect(() => {
     if (!canAutoPoll || step !== 'pay' || isExpired || mismatchAlert) return;
 
     const initialTimer = window.setTimeout(() => {
       void checkAutoPaymentRef.current(false);
-    }, 1500);
+    }, 900);
 
     const interval = window.setInterval(() => {
       void checkAutoPaymentRef.current(false);
-    }, 4000);
+    }, 2500);
 
     const triggerOnReturn = () => {
       if (document.visibilityState === 'visible') {
@@ -1373,7 +1387,7 @@ export function CheckoutModal({
   };
 
   const whatsappHelpUrl = supportPhone
-    ? `https://wa.me/91${supportPhone.slice(-10)}?text=${encodeURIComponent(
+    ? `https://wa.me/${supportPhone}?text=${encodeURIComponent(
         `Hi ${payeeName}, I paid ₹${payload.finalINR} for "${summaryTitle}". Order ID: ${orderRef}${
           utr ? `, UTR: ${utr}` : ''
         }. Please verify.`
@@ -1394,89 +1408,172 @@ export function CheckoutModal({
         aria-label="Close"
       />
 
-      <div className="animate-sheet-up relative z-10 flex max-h-[93vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl dark:bg-[#16181F] sm:rounded-3xl">
-        {/* Gateway Branded Header */}
-        <div className="relative bg-gradient-to-r from-[#111827] via-[#1F2433] to-[#2A2414] px-5 py-4 text-white">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close checkout"
-            className="absolute right-3.5 top-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20"
-          >
-            <X className="h-4 w-4" />
-          </button>
+      <div
+        className={`animate-sheet-up relative z-10 flex max-h-[93vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-3xl ${
+          step === 'success' ? 'bg-white text-[#111827]' : 'bg-white dark:bg-[#16181F]'
+        }`}
+      >
+        {/* Gateway Branded Header (hidden on pure-white success screen) */}
+        {step !== 'success' && (
+          <div className="relative bg-gradient-to-r from-[#111827] via-[#1F2433] to-[#2A2414] px-5 py-4 text-white">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close checkout"
+              className="absolute right-3.5 top-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20"
+            >
+              <X className="h-4 w-4" />
+            </button>
 
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>{payeeName} · Secure UPI Pay</span>
-          </div>
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{payeeName} · Secure UPI Pay</span>
+            </div>
 
-          <div className="mt-2 flex items-end justify-between gap-3 pr-7">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-white/95">
-                {summaryTitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
-                {isMulti && (
-                  <span className="font-semibold text-amber-200">
-                    {items.length} items in bundle
-                  </span>
-                )}
-                {payload.couponCode && (
-                  <span className="font-medium text-emerald-300">
-                    Coupon {payload.couponCode} applied
-                    {payload.discountINR ? ` (−₹${payload.discountINR})` : ''}
-                  </span>
-                )}
+            <div className="mt-2 flex items-end justify-between gap-3 pr-7">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-white/95">
+                  {summaryTitle}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
+                  {isMulti && (
+                    <span className="font-semibold text-amber-200">
+                      {items.length} items in bundle
+                    </span>
+                  )}
+                  {payload.couponCode && (
+                    <span className="font-medium text-emerald-300">
+                      Coupon {payload.couponCode} applied
+                      {payload.discountINR ? ` (−₹${payload.discountINR})` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-[10px] uppercase tracking-wider text-white/60">Payable</p>
+                <p className="text-2xl font-extrabold leading-none tabular-nums text-amber-300">
+                  {formatPrice(payload.finalINR, payload.currency)}
+                </p>
               </div>
             </div>
-            <div className="shrink-0 text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/60">Payable</p>
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-amber-300">
-                {formatPrice(payload.finalINR, payload.currency)}
-              </p>
-            </div>
-          </div>
 
-          {!isFree && step === 'pay' && (
-            <div className="mt-3 flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-[11px]">
-              <span className="inline-flex items-center gap-1.5 text-white/85">
-                <Clock className="h-3.5 w-3.5 text-amber-300" />
-                Session expires in{' '}
-                <strong className="font-mono text-amber-300">
-                  {formatCountdown(secondsLeft)}
-                </strong>
-              </span>
-              <span className="font-semibold text-emerald-300">0% Extra Fee</span>
-            </div>
-          )}
-        </div>
+            {!isFree && step === 'pay' && (
+              <div className="mt-3 flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 text-white/85">
+                  <Clock className="h-3.5 w-3.5 text-amber-300" />
+                  Session expires in{' '}
+                  <strong className="font-mono text-amber-300">
+                    {formatCountdown(secondsLeft)}
+                  </strong>
+                </span>
+                <span className="font-semibold text-emerald-300">0% Extra Fee</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Body */}
-        <div className="overflow-y-auto p-5">
+        <div className={step === 'success' ? 'relative overflow-y-auto bg-white p-6 sm:p-7' : 'overflow-y-auto p-5'}>
           {step === 'success' ? (
-            <div className="py-4 text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
-                <CheckCircle2 className="h-9 w-9" />
+            <div className="animate-fade-in py-4 text-center text-[#111827]">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close success screen"
+                className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              {/* Animated Solid Color Circular Tick Mark */}
+              <div className="relative mx-auto mt-3 flex h-24 w-24 items-center justify-center">
+                <span
+                  style={{ backgroundColor: tickColor }}
+                  className="animate-success-ring absolute inset-0 rounded-full opacity-25"
+                />
+                <div
+                  style={{
+                    backgroundColor: tickColor,
+                    boxShadow: `0 12px 30px -8px ${tickColor}99`,
+                  }}
+                  className="animate-success-pop relative flex h-20 w-20 items-center justify-center rounded-full text-white"
+                >
+                  <svg
+                    viewBox="0 0 32 32"
+                    className="h-11 w-11"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M7 16.5L13 22.5L25 10"
+                      stroke="white"
+                      strokeWidth="3.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="animate-check-draw"
+                    />
+                  </svg>
+                </div>
               </div>
-              <h3 className="mt-4 text-xl font-extrabold text-[#111827] dark:text-white">
-                Payment Successful &amp; Unlocked!
+
+              <h3 className="mt-5 text-2xl font-extrabold tracking-tight text-[#111827]">
+                Payment Successful!
               </h3>
-              <p className="mt-1.5 text-sm text-gray-600 dark:text-gray-300">
-                {statusMessage || 'Your purchase is active right now.'}
+              <p className="mt-1.5 text-sm font-medium text-gray-500">
+                Thank you for your payment
               </p>
-              {orderId && (
-                <p className="mt-2 font-mono text-[11px] text-gray-400">Order ID: {orderId}</p>
+
+              {/* Clean Receipt Summary Card */}
+              <div className="mt-5 rounded-2xl border border-gray-200 bg-gray-50/80 p-4 text-left text-xs">
+                <div className="flex items-center justify-between gap-2 py-1.5">
+                  <span className="text-gray-500">Merchant</span>
+                  <span className="truncate font-bold text-[#111827]">{payeeName}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
+                  <span className="text-gray-500">Amount Paid</span>
+                  <span className="text-sm font-extrabold tabular-nums text-[#111827]">
+                    {formatPrice(payload.finalINR, payload.currency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
+                  <span className="text-gray-500">Order ID</span>
+                  <span className="font-mono font-semibold text-[#111827]">
+                    {orderRef || orderId || 'Verified'}
+                  </span>
+                </div>
+                {utr && (
+                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
+                    <span className="text-gray-500">UTR / Ref</span>
+                    <span className="font-mono font-semibold text-[#111827]">{utr}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 pt-2">
+                  <span className="text-gray-500">Verification</span>
+                  <span
+                    style={{
+                      color: tickColor,
+                      backgroundColor: `${tickColor}1A`,
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                  >
+                    <Check className="h-3 w-3" strokeWidth={3} />
+                    Payment received
+                  </span>
+                </div>
+              </div>
+
+              {statusMessage && (
+                <p className="mt-3 text-xs font-medium text-gray-500">{statusMessage}</p>
               )}
 
               {emailStatus !== 'idle' && (
                 <div
-                  className={`mt-4 flex flex-col items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                  className={`mt-3.5 flex flex-col items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
                     emailStatus === 'sent'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                       : emailStatus === 'sending'
-                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
-                      : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-[#2C2F3A] dark:bg-[#1E2028] dark:text-gray-300'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-gray-200 bg-gray-50 text-gray-700'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 font-semibold">
@@ -1491,7 +1588,7 @@ export function CheckoutModal({
                     <button
                       type="button"
                       onClick={() => void triggerReceiptEmail({ orderId, orderRef, utr })}
-                      className="cursor-pointer rounded-lg bg-[#111827] px-3 py-1 text-[11px] font-bold text-white hover:bg-gray-800 dark:bg-amber-400 dark:text-[#111827]"
+                      className="cursor-pointer rounded-lg bg-[#111827] px-3 py-1 text-[11px] font-bold text-white hover:bg-gray-800"
                     >
                       Resend Invoice Email
                     </button>
@@ -1499,13 +1596,14 @@ export function CheckoutModal({
                 </div>
               )}
 
-              <div className="mt-6 space-y-2.5">
+              <div className="mt-5 space-y-2.5">
                 {pdfDownloads.length === 1 ? (
                   <a
                     href={pdfDownloads[0].links.downloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
+                    style={{ backgroundColor: tickColor }}
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-95"
                   >
                     <Download className="h-4 w-4" />
                     Download PDF Now
@@ -1517,7 +1615,8 @@ export function CheckoutModal({
                       href={links.downloadUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex w-full items-center justify-between gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-left text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+                      style={{ backgroundColor: tickColor }}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95"
                     >
                       <span className="truncate">{course.title}</span>
                       <span className="inline-flex shrink-0 items-center gap-1">
@@ -1530,7 +1629,7 @@ export function CheckoutModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="btn-yellow h-11 w-full cursor-pointer rounded-xl text-sm font-bold"
+                  className="h-11 w-full cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-bold text-[#111827] transition-colors hover:bg-gray-50"
                 >
                   {isMulti
                     ? 'Done — View Unlocked Items'
@@ -1746,29 +1845,31 @@ export function CheckoutModal({
                 </div>
               )}
 
-              {/* Live Automatic Payment Detection Radar with LARGE Full-Width Check Now Button */}
+              {/* Crisp White Verification Card with Circular Loading Spinner (Video-inspired) */}
               {canAutoPoll && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="relative flex h-2.5 w-2.5 shrink-0">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                      </span>
-                      <p className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
-                        Auto-Detecting Payment…
-                      </p>
-                    </div>
+                <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold text-gray-500">Verification</span>
+                    <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
+                      <span
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
+                        aria-hidden="true"
+                      />
+                      {autoChecking ? 'Checking payment…' : 'Waiting for payment…'}
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                    <span className="truncate">
+                      {autoStatusNote || 'Listening for your UPI payment confirmation…'}
+                    </span>
                     {autoCheckCount > 0 && (
-                      <span className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-300/75">
-                        Checked {autoCheckCount}x
+                      <span className="shrink-0 font-mono text-[10px] text-gray-400">
+                        #{autoCheckCount}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-800/90 dark:text-emerald-200/80">
-                    {autoStatusNote ||
-                      'Complete your UPI payment — this page checks automatically every 4 seconds and as soon as you switch back!'}
-                  </p>
+
                   <button
                     type="button"
                     disabled={autoChecking}
@@ -1901,21 +2002,41 @@ export function CheckoutModal({
                 </p>
               )}
 
-              <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
                   100% Safe UPI Verification
                 </span>
-                {whatsappHelpUrl && (
-                  <a
-                    href={whatsappHelpUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-                  >
-                    Need help?
-                  </a>
-                )}
+                <div className="flex items-center gap-3">
+                  {supportEmail && (
+                    <a
+                      href={`mailto:${supportEmail}`}
+                      className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      Email
+                    </a>
+                  )}
+                  {supportTelegram && (
+                    <a
+                      href={supportTelegram}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
+                    >
+                      Telegram
+                    </a>
+                  )}
+                  {whatsappHelpUrl && (
+                    <a
+                      href={whatsappHelpUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      Need help? Contact Support
+                    </a>
+                  )}
+                </div>
               </div>
             </form>
           )}

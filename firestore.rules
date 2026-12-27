@@ -142,7 +142,12 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['aboutText', 'helplinePrimary', 'updatedAt']) &&
-        data.keys().hasOnly(['siteName', 'logoUrl', 'aboutImageUrl', 'aboutText', 'whatsappGroupUrl', 'helplinePrimary', 'helplineSecondary', 'helplineTertiary', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'siteName', 'logoUrl', 'aboutImageUrl', 'aboutText', 'whatsappGroupUrl',
+          'helplinePrimary', 'helplineSecondary', 'helplineTertiary',
+          'contactWhatsapp', 'contactEmail', 'contactTelegramUrl',
+          'updatedAt'
+        ]) &&
         (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60)) &&
         (!('logoUrl' in data) || isSafeImageUrl(data.logoUrl, 140000)) &&
         (!('aboutImageUrl' in data) || isSafeImageUrl(data.aboutImageUrl, 220000)) &&
@@ -151,6 +156,9 @@ service cloud.firestore {
         (!('whatsappGroupUrl' in data) || isSafeHttpOrEmpty(data.whatsappGroupUrl, 500)) &&
         (!('helplineSecondary' in data) || (data.helplineSecondary is string && data.helplineSecondary.size() <= 20)) &&
         (!('helplineTertiary' in data) || (data.helplineTertiary is string && data.helplineTertiary.size() <= 20)) &&
+        (!('contactWhatsapp' in data) || (data.contactWhatsapp is string && data.contactWhatsapp.size() <= 20)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
+        (!('contactTelegramUrl' in data) || isSafeHttpOrEmpty(data.contactTelegramUrl, 300)) &&
         data.updatedAt is timestamp;
     }
 
@@ -158,7 +166,7 @@ service cloud.firestore {
       return data.keys().hasAll(['upiId', 'payeeName', 'qrTheme', 'qrStyle', 'autoVerifyEnabled', 'updatedAt']) &&
         data.keys().hasOnly([
           'upiId', 'payeeName', 'supportMobile', 'qrTheme', 'qrStyle',
-          'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'updatedAt'
+          'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'successTickColor', 'updatedAt'
         ]) &&
         data.upiId is string && data.upiId.size() <= 120 &&
         data.payeeName is string && data.payeeName.size() <= 80 &&
@@ -168,6 +176,10 @@ service cloud.firestore {
         (!('qrLogoUrl' in data) || isSafeImageUrl(data.qrLogoUrl, 140000)) &&
         data.autoVerifyEnabled is bool &&
         (!('verifyEndpointUrl' in data) || isSafeHttpOrEmpty(data.verifyEndpointUrl, 300)) &&
+        (!('successTickColor' in data) || (
+          data.successTickColor is string &&
+          (data.successTickColor.size() == 0 || data.successTickColor.matches('^#[0-9a-fA-F]{6}$'))
+        )) &&
         data.updatedAt is timestamp;
     }
 
