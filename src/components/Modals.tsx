@@ -28,11 +28,12 @@ import {
   DEFAULT_PAYMENT_SETTINGS,
   fetchUserOrders,
   formatReadableError,
+  recordCouponRedemption,
   updateOwnUserName,
 } from '../lib/firebase';
 import type {
+  CheckoutPayload,
   CourseItem,
-  CurrencyCode,
   LegalDocKey,
   MockTestItem,
   PaymentOrder,
@@ -733,21 +734,17 @@ export function ReviewModal({
 /* ================= CHECKOUT MODAL (GATEWAY UI) ================= */
 
 interface CheckoutModalProps {
-  payload: {
-    course: CourseItem;
-    currency: CurrencyCode;
-    finalINR: number;
-    couponCode: string | null;
-  } | null;
+  payload: CheckoutPayload | null;
   paymentSettings?: PaymentSettings;
   siteName?: string;
   user?: UserSession | null;
   onOpenAuth?: () => void;
   onClose: () => void;
-  onConfirmEnroll: (courseId: string) => void;
+  onConfirmEnroll: (courseIds: string[]) => void;
 }
 
 type CheckoutStep = 'pay' | 'success' | 'pending';
+type UtrCheckState = 'idle' | 'checking' | 'not_found' | 'mismatch' | 'duplicate' | 'error';
 
 function formatCountdown(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -762,6 +759,12 @@ function generateOrderRef(): string {
     code += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
   return `FL-${code}`;
+}
+
+function buildSummaryTitle(courses: CourseItem[]): string {
+  if (courses.length === 0) return 'Course';
+  if (courses.length === 1) return courses[0].title.slice(0, 140);
+  return `${courses[0].title.slice(0, 90)} + ${courses.length - 1} more`.slice(0, 140);
 }
 
 export function CheckoutModal({
@@ -784,9 +787,11 @@ export function CheckoutModal({
   const [autoCheckCount, setAutoCheckCount] = useState(0);
   const [autoStatusNote, setAutoStatusNote] = useState<string | null>(null);
   const [utr, setUtr] = useState('');
+  const [utrCheckState, setUtrCheckState] = useState<UtrCheckState>('idle');
+  const [utrCheckMessage, setUtrCheckMessage] = useState<string | null>(null);
   const [payerNote, setPayerNote] = useState('');
   const [screenshotUrl, setScreenshotUrl] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingPending, setSubmittingPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -800,6 +805,14 @@ export function CheckoutModal({
   const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [emailNote, setEmailNote] = useState<string | null>(null);
   const verifyingRef = useRef(false);
+  const checkAutoPaymentRef = useRef<(manualTrigger?: boolean) => Promise<void>>(async () => {});
+  const lastAutoCheckedUtrRef = useRef('');
+
+  const items = useMemo(() => payload?.courses ?? [], [payload]);
+  const primaryCourse = items[0] ?? null;
+  const itemIds = useMemo(() => items.map((c) => c.id), [items]);
+  const itemTitles = useMemo(() => items.map((c) => c.title.slice(0, 140)), [items]);
+  const summaryTitle = useMemo(() => buildSummaryTitle(items), [items]);
 
   const upiId = paymentSettings.upiId.trim();
   const payeeName = paymentSettings.payeeName.trim() || siteName;
@@ -814,16 +827,18 @@ export function CheckoutModal({
   }, [user]);
   const canAutoPoll = Boolean(
     payload &&
+      primaryCourse &&
       payload.finalINR > 0 &&
       upiId &&
       user?.uid &&
       paymentSettings.autoVerifyEnabled &&
       /^https?:\/\//i.test(endpoint)
   );
+  const isExpired = secondsLeft <= 0;
 
   const triggerReceiptEmail = useCallback(
     async (params: { orderId: string; orderRef: string; utr: string }) => {
-      if (!payload || !receiptEndpoint || !recipientEmail) return;
+      if (!payload || !primaryCourse || !receiptEndpoint || !recipientEmail) return;
       setEmailStatus('sending');
       setEmailNote(`Sending invoice to ${recipientEmail}…`);
       try {
@@ -834,14 +849,19 @@ export function CheckoutModal({
             toEmail: recipientEmail,
             userName: user?.name || 'Student',
             siteName: payeeName,
-            courseTitle: payload.course.title,
+            courseTitle: summaryTitle,
             amountINR: payload.finalINR,
             orderId: params.orderId,
             orderRef: params.orderRef,
             utr: params.utr,
-            pdfUrl: payload.course.pdfUrl || '',
+            pdfUrl: primaryCourse.pdfUrl || '',
             supportPhone,
-            isPdf: isPdfProduct(payload.course),
+            isPdf: isPdfProduct(primaryCourse),
+            items: items.map((c) => ({
+              title: c.title,
+              pdfUrl: c.pdfUrl || '',
+              isPdf: isPdfProduct(c),
+            })),
           }),
         });
         if (!resp.ok) {
@@ -862,7 +882,7 @@ export function CheckoutModal({
         setEmailNote('Email server unreachable right now.');
       }
     },
-    [payload, receiptEndpoint, recipientEmail, user?.name, payeeName, supportPhone]
+    [payload, primaryCourse, items, summaryTitle, receiptEndpoint, recipientEmail, user?.name, payeeName, supportPhone]
   );
 
   useEffect(() => {
@@ -876,8 +896,11 @@ export function CheckoutModal({
     setAutoCheckCount(0);
     setAutoStatusNote(null);
     setUtr('');
+    setUtrCheckState('idle');
+    setUtrCheckMessage(null);
     setPayerNote('');
     setScreenshotUrl('');
+    setSubmittingPending(false);
     setStatusMessage(null);
     setErrorMsg(null);
     setOrderId(null);
@@ -887,6 +910,7 @@ export function CheckoutModal({
     setCopiedUpi(false);
     setCopiedOrderRef(false);
     verifyingRef.current = false;
+    lastAutoCheckedUtrRef.current = '';
   }, [payload, paymentSettings.autoVerifyEnabled, endpoint]);
 
   // Load this student's own prior UTRs so the same email is never matched twice
@@ -917,10 +941,66 @@ export function CheckoutModal({
     return () => window.clearInterval(timer);
   }, [payload, step]);
 
+  const completeVerifiedPurchase = useCallback(
+    async (params: {
+      finalUtr: string;
+      verifyMessage: string;
+      successMessage: string;
+    }) => {
+      if (!payload || !primaryCourse || !user?.uid) return;
+      setMismatchAlert(null);
+      const createdId = await createPaymentOrder({
+        orderRef,
+        userId: user.uid,
+        userName: user.name || 'Student',
+        userEmail: user.email || user.identifier || '',
+        courseId: primaryCourse.id,
+        courseTitle: summaryTitle,
+        courseIds: itemIds,
+        courseTitles: itemTitles,
+        amountINR: payload.finalINR,
+        currency: payload.currency,
+        couponCode: payload.couponCode || undefined,
+        utr: params.finalUtr,
+        payerNote: payerNote.trim() || undefined,
+        screenshotUrl: screenshotUrl || undefined,
+        verifyMessage: params.verifyMessage,
+      });
+      if (payload.couponCode) {
+        void recordCouponRedemption(user.uid, payload.couponCode);
+      }
+      setOrderId(createdId);
+      setUtr(params.finalUtr);
+      onConfirmEnroll(itemIds);
+      setStatusMessage(params.successMessage);
+      setStep('success');
+      void triggerReceiptEmail({ orderId: createdId, orderRef, utr: params.finalUtr });
+    },
+    [
+      payload,
+      primaryCourse,
+      user,
+      orderRef,
+      summaryTitle,
+      itemIds,
+      itemTitles,
+      payerNote,
+      screenshotUrl,
+      onConfirmEnroll,
+      triggerReceiptEmail,
+    ]
+  );
+
   const checkAutoPayment = useCallback(
     async (manualTrigger = false) => {
-      if (!payload || !canAutoPoll || !user?.uid || !orderRef || verifyingRef.current) return;
+      if (!payload || !primaryCourse || !canAutoPoll || !user?.uid || !orderRef) return;
       if (step !== 'pay') return;
+      if (verifyingRef.current) {
+        if (manualTrigger) {
+          setAutoStatusNote('Already checking Gmail right now — please wait a second…');
+        }
+        return;
+      }
       verifyingRef.current = true;
       setAutoChecking(true);
       if (manualTrigger) {
@@ -943,9 +1023,7 @@ export function CheckoutModal({
         });
         setAutoCheckCount((c) => c + 1);
         if (!resp.ok) {
-          if (manualTrigger) {
-            setAutoStatusNote('Backend busy — retrying automatically in a few seconds.');
-          }
+          setAutoStatusNote('Backend busy — retrying automatically in a few seconds.');
           return;
         }
         const data = (await resp.json()) as {
@@ -959,11 +1037,12 @@ export function CheckoutModal({
 
         if (data.status === 'verified') {
           const capturedUtr = (data.extractedUtr || orderRef).toUpperCase().replace(/[^A-Z0-9]/g, '');
-          const finalUtr = capturedUtr.length >= 6 ? capturedUtr : orderRef.replace(/[^A-Z0-9]/g, '');
+          const finalUtr =
+            capturedUtr.length >= 6 ? capturedUtr : orderRef.replace(/[^A-Z0-9]/g, '');
           const claimResult = await claimUsedUtr({
             utr: finalUtr,
             userId: user.uid,
-            courseId: payload.course.id,
+            courseId: primaryCourse.id,
             orderRef,
           });
           if (claimResult === 'duplicate') {
@@ -973,31 +1052,15 @@ export function CheckoutModal({
             );
             return;
           }
-          setMismatchAlert(null);
-          const createdId = await createPaymentOrder({
-            orderRef,
-            userId: user.uid,
-            userName: user.name || 'Student',
-            userEmail: user.email || user.identifier || '',
-            courseId: payload.course.id,
-            courseTitle: payload.course.title,
-            amountINR: payload.finalINR,
-            currency: payload.currency,
-            couponCode: payload.couponCode || undefined,
-            utr: finalUtr,
+          await completeVerifiedPurchase({
+            finalUtr,
             verifyMessage:
               data.matchType === 'order_ref'
                 ? `Auto-verified by Order ID (${orderRef})`
                 : `Auto-verified by FamPay email (UTR: ${finalUtr})`,
+            successMessage:
+              data.message || `Payment detected automatically! Order ${orderRef} unlocked.`,
           });
-          setOrderId(createdId);
-          setUtr(finalUtr);
-          onConfirmEnroll(payload.course.id);
-          setStatusMessage(
-            data.message || `Payment detected automatically! Order ${orderRef} unlocked.`
-          );
-          setStep('success');
-          void triggerReceiptEmail({ orderId: createdId, orderRef, utr: finalUtr });
         } else if (data.status === 'amount_mismatch') {
           const received = Number(data.receivedAmount ?? 0);
           const expected = Number(data.expectedAmount ?? payload.finalINR);
@@ -1009,26 +1072,22 @@ export function CheckoutModal({
             receivedAmount: received,
             extractedUtr: data.extractedUtr,
           });
-          setAutoStatusNote(
-            `Blocked: received ₹${received} instead of ₹${expected}.`
-          );
+          setAutoStatusNote(`Blocked: received ₹${received} instead of ₹${expected}.`);
         } else if (data.status === 'not_configured') {
           setAutoStatusNote(
             'Auto-verify backend not configured yet — enter UTR below or add Gmail env vars in Netlify.'
           );
           setShowManualUtr(true);
         } else if (data.status === 'error') {
-          if (manualTrigger) {
-            setAutoStatusNote(data.message || 'Could not reach Gmail right now.');
-          }
+          setAutoStatusNote(data.message || 'Could not reach Gmail right now — retrying.');
         } else {
           setAutoStatusNote(
-            `Listening for FamPay payment email for Order ${orderRef}…`
+            `Listening for payment email for Order ${orderRef}…`
           );
         }
       } catch {
         if (manualTrigger) {
-          setAutoStatusNote('Auto-verify server unreachable — you can use UTR below.');
+          setAutoStatusNote('Auto-verify server unreachable — you can verify by UTR below.');
         }
       } finally {
         setAutoChecking(false);
@@ -1037,6 +1096,7 @@ export function CheckoutModal({
     },
     [
       payload,
+      primaryCourse,
       canAutoPoll,
       user,
       orderRef,
@@ -1044,36 +1104,187 @@ export function CheckoutModal({
       endpoint,
       startedAt,
       usedUtrs,
-      onConfirmEnroll,
-      triggerReceiptEmail,
+      completeVerifiedPurchase,
     ]
   );
 
-  // Automatic 5-second background polling while checkout is open (pauses once mismatch alert triggers)
+  // Keep latest checker in a ref so the polling timer NEVER resets on re-renders
   useEffect(() => {
-    if (!canAutoPoll || step !== 'pay' || secondsLeft <= 0 || mismatchAlert) return;
+    checkAutoPaymentRef.current = checkAutoPayment;
+  }, [checkAutoPayment]);
+
+  // Stable 4-second polling + immediate check on returning from GPay/PhonePe/FamPay
+  useEffect(() => {
+    if (!canAutoPoll || step !== 'pay' || isExpired || mismatchAlert) return;
+
+    const initialTimer = window.setTimeout(() => {
+      void checkAutoPaymentRef.current(false);
+    }, 1500);
+
     const interval = window.setInterval(() => {
-      checkAutoPayment(false);
-    }, 5500);
-    return () => window.clearInterval(interval);
-  }, [canAutoPoll, step, secondsLeft, mismatchAlert, checkAutoPayment]);
+      void checkAutoPaymentRef.current(false);
+    }, 4000);
+
+    const triggerOnReturn = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAutoPaymentRef.current(false);
+      }
+    };
+    window.addEventListener('focus', triggerOnReturn);
+    document.addEventListener('visibilitychange', triggerOnReturn);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', triggerOnReturn);
+      document.removeEventListener('visibilitychange', triggerOnReturn);
+    };
+  }, [canAutoPoll, step, isExpired, mismatchAlert]);
+
+  const verifyUtrLive = useCallback(
+    async (rawUtr: string, isManualClick = false) => {
+      if (!payload || !primaryCourse) return;
+      const cleanUtr = rawUtr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (cleanUtr.length < 6) {
+        if (isManualClick) {
+          setErrorMsg('Please enter the 12-digit UTR / Reference number from your payment app.');
+        }
+        return;
+      }
+      if (!user?.uid) {
+        setErrorMsg('Please sign in with Google first so your purchase is saved to your account.');
+        return;
+      }
+      if (!canAutoPoll) {
+        setUtrCheckState('not_found');
+        setUtrCheckMessage('Auto-verification is unavailable — tap "Save as Pending for Admin" below.');
+        return;
+      }
+      if (verifyingRef.current && !isManualClick) return;
+      verifyingRef.current = true;
+      setUtrCheckState('checking');
+      setUtrCheckMessage(`Checking Gmail for UTR ${cleanUtr}…`);
+      setErrorMsg(null);
+      lastAutoCheckedUtrRef.current = cleanUtr;
+
+      try {
+        const isAppsScript = /script\.google\.com/i.test(endpoint);
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': isAppsScript ? 'text/plain;charset=utf-8' : 'application/json',
+          },
+          body: JSON.stringify({
+            utr: cleanUtr,
+            orderRef,
+            amount: payload.finalINR,
+          }),
+        });
+
+        if (!resp.ok) {
+          setUtrCheckState('error');
+          setUtrCheckMessage('Verification server is busy right now. Please tap Retry Check.');
+          return;
+        }
+
+        const data = (await resp.json()) as {
+          status?: string;
+          message?: string;
+          expectedAmount?: number;
+          receivedAmount?: number;
+          extractedUtr?: string;
+        };
+
+        if (data.status === 'verified') {
+          const claimResult = await claimUsedUtr({
+            utr: cleanUtr,
+            userId: user.uid,
+            courseId: primaryCourse.id,
+            orderRef,
+          });
+          if (claimResult === 'duplicate') {
+            setUtrCheckState('duplicate');
+            const dupMsg = `Duplicate UTR Alert: ${cleanUtr} has already been used to unlock another order. Please make a fresh payment.`;
+            setUtrCheckMessage(dupMsg);
+            setErrorMsg(dupMsg);
+            return;
+          }
+          await completeVerifiedPurchase({
+            finalUtr: cleanUtr,
+            verifyMessage: `Auto-verified via UTR (${cleanUtr}) — unlocked`,
+            successMessage: data.message || `Payment verified via UTR (${cleanUtr})! Unlocked now.`,
+          });
+        } else if (data.status === 'amount_mismatch') {
+          const received = Number(data.receivedAmount ?? 0);
+          const expected = Number(data.expectedAmount ?? payload.finalINR);
+          const alertText =
+            data.message ||
+            `FRAUD ALERT: Expected ₹${expected}, received ₹${received}.`;
+          setMismatchAlert({
+            message: alertText,
+            expectedAmount: expected,
+            receivedAmount: received,
+            extractedUtr: data.extractedUtr || cleanUtr,
+          });
+          setUtrCheckState('mismatch');
+          setUtrCheckMessage(alertText);
+          setErrorMsg(alertText);
+        } else if (data.status === 'not_configured') {
+          setUtrCheckState('not_found');
+          setUtrCheckMessage(
+            'Auto-verify backend not configured — tap "Save as Pending for Admin" below.'
+          );
+        } else if (data.status === 'error') {
+          setUtrCheckState('error');
+          setUtrCheckMessage(data.message || 'Could not reach Gmail right now. Please retry.');
+        } else {
+          setUtrCheckState('not_found');
+          setUtrCheckMessage(
+            `UTR ${cleanUtr} not found in inbox yet (emails can take 10–30s). Tap "Retry Check" or save as pending for admin.`
+          );
+        }
+      } catch {
+        setUtrCheckState('error');
+        setUtrCheckMessage('Server unreachable right now. Please tap Retry Check or save as pending.');
+      } finally {
+        verifyingRef.current = false;
+      }
+    },
+    [payload, primaryCourse, user, canAutoPoll, endpoint, orderRef, completeVerifiedPurchase]
+  );
+
+  // Auto-check Gmail 600ms after student finishes typing/pasting a 12+ character UTR
+  useEffect(() => {
+    if (!showManualUtr || !canAutoPoll || step !== 'pay') return;
+    const cleanUtr = utr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (cleanUtr.length < 12 || cleanUtr === lastAutoCheckedUtrRef.current) return;
+    const timer = window.setTimeout(() => {
+      void verifyUtrLive(cleanUtr, false);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [utr, showManualUtr, canAutoPoll, step, verifyUtrLive]);
 
   const upiUri = useMemo(() => {
-    if (!payload || !upiId) return '';
-    // Static-style QR without prefilled am= avoids PhonePe/GPay gallery security declines
+    if (!payload || !primaryCourse || !upiId) return '';
     const params = new URLSearchParams({
       pa: upiId,
       pn: payeeName,
       cu: 'INR',
-      tn: orderRef || payload.course.title.slice(0, 32),
+      tn: orderRef || primaryCourse.title.slice(0, 32),
     });
     return `upi://pay?${params.toString()}`;
-  }, [payload, upiId, payeeName, orderRef]);
+  }, [payload, primaryCourse, upiId, payeeName, orderRef]);
 
-  if (!payload) return null;
+  if (!payload || !primaryCourse) return null;
 
-  const pdfLinks = parseGoogleDriveLinks(payload.course.pdfUrl);
   const isFree = payload.finalINR <= 0;
+  const isMulti = items.length > 1;
+  const anyPdf = items.some((c) => isPdfProduct(c) || Boolean(c.pdfUrl));
+  const pdfDownloads = items
+    .map((c) => ({ course: c, links: parseGoogleDriveLinks(c.pdfUrl) }))
+    .filter((entry): entry is { course: CourseItem; links: NonNullable<ReturnType<typeof parseGoogleDriveLinks>> } =>
+      Boolean(entry.links)
+    );
 
   const handleCopyUpi = async () => {
     if (!upiId) return;
@@ -1098,102 +1309,37 @@ export function CheckoutModal({
   };
 
   const handleFreeUnlock = () => {
-    onConfirmEnroll(payload.course.id);
+    onConfirmEnroll(itemIds);
     setStep('success');
-    setStatusMessage('Unlocked for free! Enjoy your learning resource.');
+    setStatusMessage(
+      isMulti
+        ? `${items.length} items unlocked for free!`
+        : 'Unlocked for free! Enjoy your learning resource.'
+    );
   };
 
-  const handleVerifyAndSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveAsPending = async () => {
     setErrorMsg(null);
-
     const cleanUtr = utr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     if (cleanUtr.length < 6) {
       setErrorMsg('Please enter the 12-digit UTR / Reference number from your payment app.');
       return;
     }
-
     if (!user?.uid) {
-      setErrorMsg('Please sign in with Google first so your purchase is saved to your account.');
+      setErrorMsg('Please sign in with Google first so your order can be saved.');
       return;
     }
-
-    setSubmitting(true);
-    let verifyStatus: 'verified' | 'duplicate_utr' | 'amount_mismatch' | 'pending' | 'not_configured' | 'error' = 'pending';
-    let verifyText = 'Waiting for admin verification';
-
+    setSubmittingPending(true);
     try {
-      if (paymentSettings.autoVerifyEnabled && /^https?:\/\//i.test(endpoint)) {
-        try {
-          const isAppsScript = /script\.google\.com/i.test(endpoint);
-          const resp = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': isAppsScript ? 'text/plain;charset=utf-8' : 'application/json',
-            },
-            body: JSON.stringify({
-              utr: cleanUtr,
-              orderRef,
-              amount: payload.finalINR,
-            }),
-          });
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              status?: string;
-              message?: string;
-              expectedAmount?: number;
-              receivedAmount?: number;
-              extractedUtr?: string;
-            };
-            if (data.status === 'verified') {
-              const claimResult = await claimUsedUtr({
-                utr: cleanUtr,
-                userId: user.uid,
-                courseId: payload.course.id,
-                orderRef,
-              });
-              if (claimResult === 'duplicate') {
-                verifyStatus = 'duplicate_utr';
-                verifyText = `Duplicate UTR alert: UTR ${cleanUtr} has already been used to unlock another product. Please make a fresh payment.`;
-              } else {
-                verifyStatus = 'verified';
-                verifyText = data.message || 'Auto-verified via Gmail payment alert!';
-                setMismatchAlert(null);
-              }
-            } else if (data.status === 'amount_mismatch') {
-              const received = Number(data.receivedAmount ?? 0);
-              const expected = Number(data.expectedAmount ?? payload.finalINR);
-              verifyStatus = 'amount_mismatch';
-              verifyText =
-                data.message ||
-                `FRAUD ALERT: Expected ₹${expected}, received ₹${received}.`;
-              setMismatchAlert({
-                message: verifyText,
-                expectedAmount: expected,
-                receivedAmount: received,
-                extractedUtr: data.extractedUtr || cleanUtr,
-              });
-            } else if (data.status === 'not_configured') {
-              verifyStatus = 'not_configured';
-              verifyText = 'Saved for quick admin approval (auto-verify backend pending setup).';
-            } else {
-              verifyStatus = data.status === 'error' ? 'error' : 'pending';
-              verifyText = data.message || 'Payment email not received yet — saved for quick verification.';
-            }
-          }
-        } catch {
-          verifyStatus = 'error';
-          verifyText = 'Auto-verify server unreachable — saved for quick admin approval.';
-        }
-      }
-
       const createdId = await createPaymentOrder({
         orderRef,
         userId: user.uid,
         userName: user.name || 'Student',
         userEmail: user.email || user.identifier || '',
-        courseId: payload.course.id,
-        courseTitle: payload.course.title,
+        courseId: primaryCourse.id,
+        courseTitle: summaryTitle,
+        courseIds: itemIds,
+        courseTitles: itemTitles,
         amountINR: payload.finalINR,
         currency: payload.currency,
         couponCode: payload.couponCode || undefined,
@@ -1201,37 +1347,34 @@ export function CheckoutModal({
         payerNote: payerNote.trim() || undefined,
         screenshotUrl: screenshotUrl || undefined,
         verifyMessage:
-          verifyStatus === 'verified'
-            ? `Auto-verified via UTR (${cleanUtr}) — unlocked`
-            : verifyStatus === 'duplicate_utr'
-              ? `FRAUD ALERT: Duplicate UTR (${cleanUtr}) reused`
-              : verifyStatus === 'amount_mismatch'
-                ? `FRAUD ALERT: ${verifyText}`
-                : verifyText,
+          utrCheckState === 'not_found'
+            ? `UTR ${cleanUtr} not yet detected — saved for admin approval`
+            : 'Submitted manually — waiting for admin verification',
       });
       setOrderId(createdId);
-
-      if (verifyStatus === 'verified') {
-        onConfirmEnroll(payload.course.id);
-        setStatusMessage(verifyText);
-        setStep('success');
-        void triggerReceiptEmail({ orderId: createdId, orderRef, utr: cleanUtr });
-      } else if (verifyStatus === 'amount_mismatch' || verifyStatus === 'duplicate_utr') {
-        setErrorMsg(verifyText);
-      } else {
-        setStatusMessage(verifyText);
-        setStep('pending');
-      }
+      setStatusMessage(
+        'Your order and UTR have been saved for quick admin verification. You will be unlocked once approved.'
+      );
+      setStep('pending');
     } catch (err) {
       setErrorMsg(formatReadableError(err, 'Could not submit payment order. Please try again.'));
     } finally {
-      setSubmitting(false);
+      setSubmittingPending(false);
+    }
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (canAutoPoll) {
+      await verifyUtrLive(utr, true);
+    } else {
+      await handleSaveAsPending();
     }
   };
 
   const whatsappHelpUrl = supportPhone
     ? `https://wa.me/91${supportPhone.slice(-10)}?text=${encodeURIComponent(
-        `Hi ${payeeName}, I paid ₹${payload.finalINR} for "${payload.course.title}". Order ID: ${orderRef}${
+        `Hi ${payeeName}, I paid ₹${payload.finalINR} for "${summaryTitle}". Order ID: ${orderRef}${
           utr ? `, UTR: ${utr}` : ''
         }. Please verify.`
       )}`
@@ -1271,13 +1414,21 @@ export function CheckoutModal({
           <div className="mt-2 flex items-end justify-between gap-3 pr-7">
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-white/95">
-                {payload.course.title}
+                {summaryTitle}
               </p>
-              {payload.couponCode && (
-                <p className="text-[11px] font-medium text-emerald-300">
-                  Coupon {payload.couponCode} applied
-                </p>
-              )}
+              <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
+                {isMulti && (
+                  <span className="font-semibold text-amber-200">
+                    {items.length} items in bundle
+                  </span>
+                )}
+                {payload.couponCode && (
+                  <span className="font-medium text-emerald-300">
+                    Coupon {payload.couponCode} applied
+                    {payload.discountINR ? ` (−₹${payload.discountINR})` : ''}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="shrink-0 text-right">
               <p className="text-[10px] uppercase tracking-wider text-white/60">Payable</p>
@@ -1349,9 +1500,9 @@ export function CheckoutModal({
               )}
 
               <div className="mt-6 space-y-2.5">
-                {pdfLinks && (
+                {pdfDownloads.length === 1 ? (
                   <a
-                    href={pdfLinks.downloadUrl}
+                    href={pdfDownloads[0].links.downloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
@@ -1359,13 +1510,33 @@ export function CheckoutModal({
                     <Download className="h-4 w-4" />
                     Download PDF Now
                   </a>
+                ) : (
+                  pdfDownloads.map(({ course, links }) => (
+                    <a
+                      key={course.id}
+                      href={links.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center justify-between gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-left text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+                    >
+                      <span className="truncate">{course.title}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        <Download className="h-3.5 w-3.5" />
+                        PDF
+                      </span>
+                    </a>
+                  ))
                 )}
                 <button
                   type="button"
                   onClick={onClose}
                   className="btn-yellow h-11 w-full cursor-pointer rounded-xl text-sm font-bold"
                 >
-                  {isPdfProduct(payload.course) ? 'Open PDF Page' : 'Open Course Content'}
+                  {isMulti
+                    ? 'Done — View Unlocked Items'
+                    : anyPdf
+                    ? 'Open PDF Page'
+                    : 'Open Course Content'}
                 </button>
               </div>
             </div>
@@ -1426,8 +1597,9 @@ export function CheckoutModal({
           ) : isFree ? (
             <div className="space-y-4 py-2 text-center">
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                This resource is completely free. Unlock it now to access all modules
-                {pdfLinks ? ' and download the PDF.' : '.'}
+                {isMulti
+                  ? 'All selected items are completely free. Unlock them now!'
+                  : 'This resource is completely free. Unlock it now to access all content.'}
               </p>
               <button
                 type="button"
@@ -1438,7 +1610,7 @@ export function CheckoutModal({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleVerifyAndSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} className="space-y-4">
               {!upiId ? (
                 <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
                   UPI ID is not configured yet. Please add your FamPay / UPI ID from{' '}
@@ -1557,7 +1729,7 @@ export function CheckoutModal({
               {!user?.uid && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200">
                   <span className="font-medium">
-                    Sign in with Google to auto-detect payment &amp; unlock PDF forever.
+                    Sign in with Google to auto-detect payment &amp; unlock forever.
                   </span>
                   {onOpenAuth && (
                     <button
@@ -1574,9 +1746,9 @@ export function CheckoutModal({
                 </div>
               )}
 
-              {/* Live Automatic Payment Detection Radar */}
+              {/* Live Automatic Payment Detection Radar with LARGE Full-Width Check Now Button */}
               {canAutoPoll && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -1587,29 +1759,29 @@ export function CheckoutModal({
                         Auto-Detecting Payment…
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={autoChecking}
-                      onClick={() => checkAutoPayment(true)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${autoChecking ? 'animate-spin' : ''}`} />
-                      {autoChecking ? 'Checking…' : 'Check Now'}
-                    </button>
+                    {autoCheckCount > 0 && (
+                      <span className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-300/75">
+                        Checked {autoCheckCount}x
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-800/90 dark:text-emerald-200/80">
                     {autoStatusNote ||
-                      'Just complete payment — Order ID is embedded in the QR. No UTR typing needed!'}
+                      'Complete your UPI payment — this page checks automatically every 4 seconds and as soon as you switch back!'}
                   </p>
-                  {autoCheckCount > 0 && (
-                    <p className="mt-1 text-[10px] font-medium text-emerald-700/75 dark:text-emerald-300/70">
-                      Auto-checked {autoCheckCount} time{autoCheckCount === 1 ? '' : 's'}
-                    </p>
-                  )}
+                  <button
+                    type="button"
+                    disabled={autoChecking}
+                    onClick={() => void checkAutoPayment(true)}
+                    className="mt-3 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-65"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${autoChecking ? 'animate-spin' : ''}`} />
+                    {autoChecking ? 'Checking Payment…' : 'Check Now'}
+                  </button>
                 </div>
               )}
 
-              {/* Collapsible Manual UTR Fallback */}
+              {/* Collapsible UTR Auto-Verify Fallback */}
               <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-gray-50/70 dark:border-[#272A33] dark:bg-[#111319]">
                 <button
                   type="button"
@@ -1618,7 +1790,7 @@ export function CheckoutModal({
                 >
                   <span>
                     {canAutoPoll
-                      ? 'Already paid? Verify with UTR manually (optional)'
+                      ? 'Not auto-detected? Enter UTR to auto-verify'
                       : 'Step 2: Paste 12-Digit UTR / Transaction ID'}
                   </span>
                   {showManualUtr ? (
@@ -1630,15 +1802,41 @@ export function CheckoutModal({
 
                 {showManualUtr && (
                   <div className="space-y-3 border-t border-gray-200/70 px-4 pb-4 pt-3 dark:border-[#272A33]">
-                    <input
-                      type="text"
-                      required
-                      value={utr}
-                      onChange={(e) => setUtr(e.target.value)}
-                      placeholder="e.g. 435612345678"
-                      maxLength={32}
-                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 font-mono text-sm font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-amber-500 focus:outline-none dark:border-[#343846] dark:bg-[#181A22] dark:text-white"
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        value={utr}
+                        onChange={(e) => {
+                          setUtr(e.target.value);
+                          if (utrCheckState !== 'idle') {
+                            setUtrCheckState('idle');
+                            setUtrCheckMessage(null);
+                          }
+                          if (errorMsg) setErrorMsg(null);
+                        }}
+                        placeholder="Paste 12-digit UTR (auto-verifies live)"
+                        maxLength={32}
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 pr-10 font-mono text-sm font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-amber-500 focus:outline-none dark:border-[#343846] dark:bg-[#181A22] dark:text-white"
+                      />
+                      {utrCheckState === 'checking' && (
+                        <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-600" />
+                      )}
+                    </div>
+
+                    {utrCheckMessage && (
+                      <div
+                        className={`rounded-xl px-3 py-2 text-[11px] font-medium leading-relaxed ${
+                          utrCheckState === 'checking'
+                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300'
+                            : utrCheckState === 'not_found'
+                            ? 'bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200'
+                            : 'bg-red-50 text-red-800 dark:bg-red-500/15 dark:text-red-300'
+                        }`}
+                      >
+                        {utrCheckMessage}
+                      </div>
+                    )}
 
                     <input
                       type="text"
@@ -1662,21 +1860,37 @@ export function CheckoutModal({
 
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={utrCheckState === 'checking' || submittingPending}
                       className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-60"
                     >
-                      {submitting ? (
+                      {utrCheckState === 'checking' ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          Verifying Payment…
+                          Checking UTR in Gmail…
+                        </>
+                      ) : utrCheckState === 'not_found' || utrCheckState === 'error' ? (
+                        <>
+                          <RefreshCw className="h-4 w-4" />
+                          Retry UTR Check
                         </>
                       ) : (
                         <>
                           <Lock className="h-4 w-4" />
-                          Verify &amp; Unlock Now
+                          {canAutoPoll ? 'Verify UTR & Unlock' : 'Submit for Admin Approval'}
                         </>
                       )}
                     </button>
+
+                    {canAutoPoll && (utrCheckState === 'not_found' || utrCheckState === 'error') && (
+                      <button
+                        type="button"
+                        disabled={submittingPending}
+                        onClick={() => void handleSaveAsPending()}
+                        className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-white text-xs font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-60 dark:border-amber-500/35 dark:bg-[#1A1C24] dark:text-amber-200"
+                      >
+                        {submittingPending ? 'Saving…' : 'Still not found? Save as Pending for Admin'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

@@ -125,6 +125,25 @@ export interface CouponRule {
   value: number;
   label: string;
   active?: boolean;
+  /** '' or 'all' = all sections, '__all_pdfs__' = all PDFs & sample papers, or a specific tab/category ID */
+  targetCategory?: string;
+  /** Minimum number of qualifying paid items required in the order/cart (default 1) */
+  minItems?: number;
+  /** Max times a single user can redeem this coupon (0 or undefined = unlimited) */
+  maxUsesPerUser?: number;
+  /** Max total redemptions across all users (0 or undefined = unlimited) */
+  maxTotalUses?: number;
+  /** Total times this coupon has been redeemed */
+  usedCount?: number;
+}
+
+export interface CheckoutPayload {
+  courses: CourseItem[];
+  currency: CurrencyCode;
+  finalINR: number;
+  originalINR?: number;
+  discountINR?: number;
+  couponCode: string | null;
 }
 
 export interface SiteSettings {
@@ -167,6 +186,8 @@ export interface PaymentOrder {
   userEmail: string;
   courseId: string;
   courseTitle: string;
+  courseIds?: string[];
+  courseTitles?: string[];
   amountINR: number;
   currency: CurrencyCode;
   couponCode?: string;

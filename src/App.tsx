@@ -21,8 +21,8 @@ import {
 import type {
   BrowseCategory,
   CategoryId,
+  CheckoutPayload,
   CourseItem,
-  CurrencyCode,
   LegalDocKey,
   MockTestItem,
   PaymentSettings,
@@ -32,6 +32,7 @@ import type {
 } from './types';
 import { isPdfProduct } from './utils/courseType';
 import { AdminView } from './components/AdminView';
+import { CartModal } from './components/CartModal';
 import { CategoryViews } from './components/CategoryViews';
 import { CourseDetailView } from './components/CourseDetailView';
 import { Drawer } from './components/Drawer';
@@ -106,18 +107,17 @@ export default function App() {
     description: string;
     actionUrl?: string;
   } | null>(null);
-  const [checkoutPayload, setCheckoutPayload] = useState<{
-    course: CourseItem;
-    currency: CurrencyCode;
-    finalINR: number;
-    couponCode: string | null;
-  } | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutPayload, setCheckoutPayload] = useState<CheckoutPayload | null>(null);
 
   const [localUser, setLocalUser] = useState<UserSession | null>(() =>
     readJsonStorage<UserSession | null>('fl_user', null)
   );
   const [enrolledIds, setEnrolledIds] = useState<string[]>(() =>
     readJsonStorage<string[]>('fl_enrolled', [])
+  );
+  const [cartIds, setCartIds] = useState<string[]>(() =>
+    readJsonStorage<string[]>('fl_cart', [])
   );
   const [quizScores, setQuizScores] = useState<Record<string, { score: number; total: number }>>(
     () => readJsonStorage('fl_quiz_scores', {})
@@ -247,6 +247,50 @@ export default function App() {
     [courses]
   );
 
+  const cartCourses = useMemo(
+    () =>
+      cartIds
+        .map((id) => courses.find((c) => c.id === id))
+        .filter((c): c is CourseItem => Boolean(c)),
+    [cartIds, courses]
+  );
+
+  const persistCart = (next: string[]) => {
+    setCartIds(next);
+    try {
+      localStorage.setItem('fl_cart', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleToggleCart = (course: CourseItem) => {
+    if (enrolledIds.includes(course.id)) {
+      showToast(isPdfProduct(course) ? 'Already purchased!' : 'Already enrolled!');
+      return;
+    }
+    if (course.priceINR <= 0) {
+      showToast('This item is free — no cart needed.');
+      return;
+    }
+    if (cartIds.includes(course.id)) {
+      persistCart(cartIds.filter((id) => id !== course.id));
+      showToast('Removed from cart');
+    } else {
+      persistCart([...cartIds, course.id]);
+      showToast('Added to cart!');
+    }
+  };
+
+  const handleRemoveFromCart = (courseId: string) => {
+    persistCart(cartIds.filter((id) => id !== courseId));
+  };
+
+  const handleClearCart = () => {
+    persistCart([]);
+    showToast('Cart cleared');
+  };
+
   const showToast = (msg: string) => setToast(msg);
 
   const openAdminRoute = () => {
@@ -337,11 +381,12 @@ export default function App() {
     showToast('Signed out successfully');
   };
 
-  const handleEnroll = async (courseId: string) => {
-    const matchedCourse = courses.find((c) => c.id === courseId);
+  const handleEnrollMany = async (courseIds: string[]) => {
+    const uniqueIds = Array.from(new Set(courseIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+
     setEnrolledIds((prev) => {
-      if (prev.includes(courseId)) return prev;
-      const updated = [...prev, courseId];
+      const updated = Array.from(new Set([...prev, ...uniqueIds]));
       try {
         localStorage.setItem('fl_enrolled', JSON.stringify(updated));
       } catch {
@@ -349,13 +394,34 @@ export default function App() {
       }
       return updated;
     });
-    if (firebaseUser) {
+
+    // Clear purchased items from cart
+    setCartIds((prev) => {
+      const purchasedSet = new Set(uniqueIds);
+      const next = prev.filter((id) => !purchasedSet.has(id));
       try {
-        await saveUserEnrollment(firebaseUser.uid, courseId);
+        localStorage.setItem('fl_cart', JSON.stringify(next));
       } catch {
-        // ignore if starter course not seeded yet in Firestore
+        // ignore
+      }
+      return next;
+    });
+
+    if (firebaseUser) {
+      for (const cid of uniqueIds) {
+        try {
+          await saveUserEnrollment(firebaseUser.uid, cid);
+        } catch {
+          // ignore if starter course not seeded yet in Firestore
+        }
       }
     }
+
+    if (uniqueIds.length > 1) {
+      showToast(`${uniqueIds.length} items unlocked & ready!`);
+      return;
+    }
+    const matchedCourse = courses.find((c) => c.id === uniqueIds[0]);
     showToast(
       matchedCourse && isPdfProduct(matchedCourse)
         ? 'PDF purchased! Ready to download.'
@@ -474,9 +540,11 @@ export default function App() {
         activeCategory={selectedCourse ? selectedCourse.category : activeCategory}
         isDark={isDark}
         user={activeUser}
+        cartCount={cartCourses.length}
         onOpenDrawer={() => setDrawerOpen(true)}
         onNavigate={handleNavigate}
         onToggleTheme={() => setIsDark((d) => !d)}
+        onOpenCart={() => setCartOpen(true)}
         onOpenAuth={() => setAuthOpen(true)}
       />
 
@@ -485,8 +553,13 @@ export default function App() {
           <CourseDetailView
             course={selectedCourse}
             isEnrolled={enrolledIds.includes(selectedCourse.id)}
+            isInCart={cartIds.includes(selectedCourse.id)}
+            categories={homeTabs}
+            user={activeUser}
             onBack={handleBackFromCourse}
             onBuyNow={(payload) => setCheckoutPayload(payload)}
+            onToggleCart={handleToggleCart}
+            onOpenCart={() => setCartOpen(true)}
             onOpenResource={(title, description, actionUrl) =>
               setResourceModal({ title, description, actionUrl })
             }
@@ -497,10 +570,12 @@ export default function App() {
             featuredCourses={featuredCourses}
             testimonials={testimonials}
             enrolledIds={enrolledIds}
+            cartIds={cartIds}
             aboutText={siteSettings.aboutText}
             aboutImageUrl={siteSettings.aboutImageUrl}
             onNavigate={handleNavigate}
             onSelectCourse={handleSelectCourse}
+            onToggleCart={handleToggleCart}
             onOpenReviewModal={() => setReviewOpen(true)}
           />
         ) : (
@@ -511,9 +586,11 @@ export default function App() {
             siteSettings={siteSettings}
             user={activeUser}
             enrolledIds={enrolledIds}
+            cartIds={cartIds}
             quizScores={quizScores}
             onBack={() => handleNavigate('home')}
             onSelectCourse={handleSelectCourse}
+            onToggleCart={handleToggleCart}
             onOpenAuth={() => setAuthOpen(true)}
             onStartQuiz={(quiz) => setActiveQuiz(quiz)}
             onOpenResource={(title, description, actionUrl) =>
@@ -575,6 +652,18 @@ export default function App() {
         onSubmit={handleAddReview}
       />
 
+      <CartModal
+        open={cartOpen}
+        items={cartCourses}
+        enrolledIds={enrolledIds}
+        categories={homeTabs}
+        user={activeUser}
+        onClose={() => setCartOpen(false)}
+        onRemoveItem={handleRemoveFromCart}
+        onClearCart={handleClearCart}
+        onProceedCheckout={(payload) => setCheckoutPayload(payload)}
+      />
+
       <CheckoutModal
         payload={checkoutPayload}
         paymentSettings={paymentSettings}
@@ -582,7 +671,7 @@ export default function App() {
         user={activeUser}
         onOpenAuth={() => setAuthOpen(true)}
         onClose={() => setCheckoutPayload(null)}
-        onConfirmEnroll={handleEnroll}
+        onConfirmEnroll={handleEnrollMany}
       />
 
       <QuizModal

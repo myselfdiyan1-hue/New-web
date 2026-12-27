@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -12,12 +13,22 @@ import {
   MessageCircle,
   PhoneCall,
   PlayCircle,
+  ShoppingCart,
   Tag,
   Unlock,
 } from 'lucide-react';
 import { COUPON_RULES } from '../data/catalog';
-import { lookupCouponByCode } from '../lib/firebase';
-import type { CouponRule, CourseItem, CourseModule, CurrencyCode } from '../types';
+import { fetchUserCouponUsage, lookupCouponByCode } from '../lib/firebase';
+import type {
+  BrowseCategory,
+  CheckoutPayload,
+  CouponRule,
+  CourseItem,
+  CourseModule,
+  CurrencyCode,
+  UserSession,
+} from '../types';
+import { evaluateCoupon } from '../utils/coupon';
 import { isPdfProduct } from '../utils/courseType';
 import { CURRENCY_META, formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
@@ -26,13 +37,13 @@ import { CourseThumbnail } from './CourseThumbnail';
 interface CourseDetailViewProps {
   course: CourseItem;
   isEnrolled: boolean;
+  isInCart?: boolean;
+  categories?: BrowseCategory[];
+  user?: UserSession | null;
   onBack: () => void;
-  onBuyNow: (params: {
-    course: CourseItem;
-    currency: CurrencyCode;
-    finalINR: number;
-    couponCode: string | null;
-  }) => void;
+  onBuyNow: (payload: CheckoutPayload) => void;
+  onToggleCart?: (course: CourseItem) => void;
+  onOpenCart?: () => void;
   onOpenResource: (title: string, description: string, actionUrl?: string) => void;
 }
 
@@ -63,30 +74,34 @@ function renderModuleIcon(type: CourseModule['type']) {
 export function CourseDetailView({
   course,
   isEnrolled,
+  isInCart = false,
+  categories,
+  user,
   onBack,
   onBuyNow,
+  onToggleCart,
+  onOpenCart,
   onOpenResource,
 }: CourseDetailViewProps) {
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<CouponRule | null>(null);
+  const [userCouponUsedCount, setUserCouponUsedCount] = useState(0);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
 
-  let finalINR = course.priceINR;
-  if (appliedCoupon && course.priceINR > 0) {
-    if (appliedCoupon.type === 'percent') {
-      finalINR = Math.max(0, Math.round(course.priceINR * (1 - appliedCoupon.value / 100)));
-    } else {
-      finalINR = Math.max(0, course.priceINR - appliedCoupon.value);
-    }
-  }
+  const couponEval = appliedCoupon
+    ? evaluateCoupon(appliedCoupon, [course], userCouponUsedCount, categories)
+    : null;
+  const hasValidDiscount = Boolean(couponEval && couponEval.valid && couponEval.discountINR > 0);
+  const discountINR = hasValidDiscount && couponEval ? couponEval.discountINR : 0;
+  const finalINR = hasValidDiscount && couponEval ? couponEval.finalINR : course.priceINR;
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
     if (!code) {
-      setCouponError('Please enter a coupon code (try FRIEND10 or FL50).');
+      setCouponError('Please enter a coupon code.');
       return;
     }
     setCheckingCoupon(true);
@@ -99,13 +114,31 @@ export function CourseDetailView({
       if (!found) {
         setCouponError('Invalid or inactive coupon code.');
         setAppliedCoupon(null);
-      } else {
-        setAppliedCoupon(found);
+        return;
       }
+      let usedCount = 0;
+      if (user?.uid) {
+        usedCount = await fetchUserCouponUsage(user.uid, found.code);
+      }
+      const check = evaluateCoupon(found, [course], usedCount, categories);
+      if (!check.valid) {
+        setCouponError(check.reason || 'This coupon cannot be applied to this item.');
+        setAppliedCoupon(null);
+        setUserCouponUsedCount(usedCount);
+        return;
+      }
+      setUserCouponUsedCount(usedCount);
+      setAppliedCoupon(found);
     } catch {
       const fallback = COUPON_RULES.find((rule) => rule.code === code) || null;
       if (fallback) {
-        setAppliedCoupon(fallback);
+        const check = evaluateCoupon(fallback, [course], 0, categories);
+        if (check.valid) {
+          setAppliedCoupon(fallback);
+        } else {
+          setCouponError(check.reason || 'This coupon cannot be applied to this item.');
+          setAppliedCoupon(null);
+        }
       } else {
         setCouponError('Could not validate coupon right now.');
         setAppliedCoupon(null);
@@ -142,10 +175,12 @@ export function CourseDetailView({
       return;
     }
     onBuyNow({
-      course,
+      courses: [course],
       currency,
       finalINR,
-      couponCode: appliedCoupon?.code || null,
+      originalINR: course.priceINR,
+      discountINR,
+      couponCode: hasValidDiscount && appliedCoupon ? appliedCoupon.code : null,
     });
   };
 
@@ -272,17 +307,42 @@ export function CourseDetailView({
             ) : canDownloadPdf ? (
               <div className="mt-4">{renderPdfDownloadButtons()}</div>
             ) : (
-              <button
-                type="button"
-                onClick={triggerCheckout}
-                className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold mt-4"
-              >
-                {course.priceINR === 0
-                  ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
-                  : isPdf
-                  ? 'Buy PDF'
-                  : 'Buy Now'}
-              </button>
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={triggerCheckout}
+                  className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold"
+                >
+                  {course.priceINR === 0
+                    ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
+                    : isPdf
+                    ? 'Buy PDF Now'
+                    : 'Buy Now'}
+                </button>
+                {course.priceINR > 0 && onToggleCart && (
+                  <button
+                    type="button"
+                    onClick={() => (isInCart && onOpenCart ? onOpenCart() : onToggleCart(course))}
+                    className={`flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border text-sm font-bold transition-colors ${
+                      isInCart
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                    }`}
+                  >
+                    {isInCart ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        In Cart · View Cart
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingCart className="h-4 w-4" />
+                        Add to Cart
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             )}
 
             {course.priceINR > 0 && !isEnrolled && (
@@ -472,17 +532,42 @@ export function CourseDetailView({
             ) : canDownloadPdf ? (
               <div className="mt-5">{renderPdfDownloadButtons()}</div>
             ) : (
-              <button
-                type="button"
-                onClick={triggerCheckout}
-                className="btn-yellow mt-5 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold"
-              >
-                {course.priceINR === 0
-                  ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
-                  : isPdf
-                  ? 'Buy PDF'
-                  : 'Buy Now'}
-              </button>
+              <div className="mt-5 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={triggerCheckout}
+                  className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold"
+                >
+                  {course.priceINR === 0
+                    ? course.actionLabel || (isPdf ? 'Get Free PDF' : 'Access Free')
+                    : isPdf
+                    ? 'Buy PDF Now'
+                    : 'Buy Now'}
+                </button>
+                {course.priceINR > 0 && onToggleCart && (
+                  <button
+                    type="button"
+                    onClick={() => (isInCart && onOpenCart ? onOpenCart() : onToggleCart(course))}
+                    className={`flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border text-sm font-bold transition-colors ${
+                      isInCart
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                    }`}
+                  >
+                    {isInCart ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        In Cart · View Cart
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingCart className="h-4 w-4" />
+                        Add to Cart
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             )}
 
             {course.priceINR > 0 && !isEnrolled && (
@@ -544,19 +629,35 @@ export function CourseDetailView({
       ) : (
         !isEnrolled &&
         course.priceINR > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-between border-t border-amber-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/95 lg:hidden">
-            <div>
+          <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-between gap-3 border-t border-amber-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#2C2A22] dark:bg-[#141518]/95 lg:hidden">
+            <div className="shrink-0">
               <span className="block text-xl font-extrabold tabular-nums text-[#111827] dark:text-white">
                 {formatPrice(finalINR, currency)}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={triggerCheckout}
-              className="btn-yellow h-11 cursor-pointer rounded-xl px-6 text-sm font-bold"
-            >
-              {isPdf ? 'Buy PDF' : 'Buy Now'}
-            </button>
+            <div className="flex items-center gap-2">
+              {onToggleCart && (
+                <button
+                  type="button"
+                  onClick={() => (isInCart && onOpenCart ? onOpenCart() : onToggleCart(course))}
+                  aria-label={isInCart ? 'View cart' : 'Add to cart'}
+                  className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
+                    isInCart
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                  }`}
+                >
+                  {isInCart ? <Check className="h-5 w-5" /> : <ShoppingCart className="h-5 w-5" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={triggerCheckout}
+                className="btn-yellow h-11 cursor-pointer rounded-xl px-5 text-sm font-bold"
+              >
+                {isPdf ? 'Buy PDF' : 'Buy Now'}
+              </button>
+            </div>
           </div>
         )
       )}

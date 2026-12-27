@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import {
   ArrowUpRight,
+  Check,
   CheckCircle2,
   ChevronLeft,
   Clock,
   Filter,
   MessageCircle,
   Phone,
+  ShoppingCart,
   Trophy,
 } from 'lucide-react';
 import {
@@ -32,9 +34,11 @@ interface CategoryViewProps {
   siteSettings: SiteSettings;
   user: UserSession | null;
   enrolledIds: string[];
+  cartIds?: string[];
   quizScores: Record<string, { score: number; total: number }>;
   onBack: () => void;
   onSelectCourse: (course: CourseItem) => void;
+  onToggleCart?: (course: CourseItem) => void;
   onOpenAuth: () => void;
   onStartQuiz: (quiz: MockTestItem) => void;
   onOpenResource: (title: string, description: string, actionUrl?: string) => void;
@@ -47,9 +51,11 @@ export function CategoryViews({
   siteSettings,
   user,
   enrolledIds,
+  cartIds = [],
   quizScores,
   onBack,
   onSelectCourse,
+  onToggleCart,
   onOpenAuth,
   onStartQuiz,
   onOpenResource,
@@ -483,7 +489,7 @@ export function CategoryViews({
                   {course.mode === 'WhatsApp Community' ? 'WhatsApp' : course.shortDesc}
                 </p>
 
-                <div className="mt-auto flex items-center justify-between border-t border-amber-100/80 pt-4 dark:border-[#2C2A22]">
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-amber-100/80 pt-3.5 dark:border-[#2C2A22]">
                   <span className="text-base font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
                     {isFreeResource
                       ? 'View More'
@@ -495,9 +501,37 @@ export function CategoryViews({
                       ? formatPrice(course.priceINR)
                       : 'View More'}
                   </span>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111827] text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-white dark:text-[#111827]">
-                    <ArrowUpRight className="h-4 w-4" />
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {onToggleCart && !isFreeResource && !isEnrolled && course.priceINR > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleCart(course);
+                        }}
+                        aria-label={
+                          cartIds.includes(course.id)
+                            ? `Remove ${course.title} from cart`
+                            : `Add ${course.title} to cart`
+                        }
+                        title={cartIds.includes(course.id) ? 'In Cart' : 'Add to Cart'}
+                        className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all ${
+                          cartIds.includes(course.id)
+                            ? 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/35'
+                            : 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25'
+                        }`}
+                      >
+                        {cartIds.includes(course.id) ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <ShoppingCart className="h-4 w-4" />
+                        )}
+                      </button>
+                    )}
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-white dark:text-[#111827]">
+                      <ArrowUpRight className="h-4 w-4" />
+                    </span>
+                  </div>
                 </div>
               </div>
             </article>

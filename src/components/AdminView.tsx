@@ -196,10 +196,15 @@ export function AdminView({
   const [savingTab, setSavingTab] = useState(false);
 
   // Coupon form state
+  const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
   const [newCouponCode, setNewCouponCode] = useState('');
   const [newCouponType, setNewCouponType] = useState<'percent' | 'flat'>('percent');
   const [newCouponValue, setNewCouponValue] = useState('10');
   const [newCouponLabel, setNewCouponLabel] = useState('');
+  const [newCouponTarget, setNewCouponTarget] = useState('all');
+  const [newCouponMinItems, setNewCouponMinItems] = useState('1');
+  const [newCouponMaxPerUser, setNewCouponMaxPerUser] = useState('0');
+  const [newCouponMaxTotal, setNewCouponMaxTotal] = useState('0');
 
   // Settings saving
   const [savingSettings, setSavingSettings] = useState(false);
@@ -553,29 +558,61 @@ export function AdminView({
 
   /* ---------- COUPONS, REVIEWS, SETTINGS ---------- */
 
-  const handleAddCoupon = async (e: React.FormEvent) => {
+  const resetCouponForm = () => {
+    setEditingCouponCode(null);
+    setNewCouponCode('');
+    setNewCouponType('percent');
+    setNewCouponValue('10');
+    setNewCouponLabel('');
+    setNewCouponTarget('all');
+    setNewCouponMinItems('1');
+    setNewCouponMaxPerUser('0');
+    setNewCouponMaxTotal('0');
+  };
+
+  const handleEditCoupon = (coupon: CouponRule) => {
+    setEditingCouponCode(coupon.code);
+    setNewCouponCode(coupon.code);
+    setNewCouponType(coupon.type);
+    setNewCouponValue(String(coupon.value));
+    setNewCouponLabel(coupon.label);
+    setNewCouponTarget(coupon.targetCategory || 'all');
+    setNewCouponMinItems(String(coupon.minItems ?? 1));
+    setNewCouponMaxPerUser(String(coupon.maxUsesPerUser ?? 0));
+    setNewCouponMaxTotal(String(coupon.maxTotalUses ?? 0));
+  };
+
+  const handleSaveCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    const code = newCouponCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const code = (editingCouponCode || newCouponCode)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '');
     if (code.length < 2 || !newCouponLabel.trim()) return;
     setErrorMsg(null);
     try {
+      const existingCoupon = coupons.find((c) => c.code === code);
       await saveCouponAdmin(
         {
           code,
           type: newCouponType,
           value: Number(newCouponValue) || 10,
           label: newCouponLabel.trim(),
-          active: true,
+          active: editingCouponCode ? existingCoupon?.active !== false : true,
+          targetCategory: newCouponTarget || 'all',
+          minItems: Math.max(1, Math.min(100, Math.floor(Number(newCouponMinItems) || 1))),
+          maxUsesPerUser: Math.max(0, Math.min(1000, Math.floor(Number(newCouponMaxPerUser) || 0))),
+          maxTotalUses: Math.max(0, Math.min(100000, Math.floor(Number(newCouponMaxTotal) || 0))),
         },
-        true
+        !editingCouponCode
       );
-      setNewCouponCode('');
-      setNewCouponValue('10');
-      setNewCouponLabel('');
+      resetCouponForm();
       await loadAdminData();
-      onNotify(`Coupon ${code} created!`);
+      onNotify(editingCouponCode ? `Coupon ${code} updated!` : `Coupon ${code} created!`);
     } catch (err) {
-      setErrorMsg(formatReadableError(err, 'Failed to create coupon.'));
+      setErrorMsg(
+        formatReadableError(err, editingCouponCode ? 'Failed to update coupon.' : 'Failed to create coupon.')
+      );
     }
   };
 
@@ -594,6 +631,7 @@ export function AdminView({
     setErrorMsg(null);
     try {
       await deleteCouponAdmin(code);
+      if (editingCouponCode === code) resetCouponForm();
       await loadAdminData();
       onNotify(`Coupon ${code} deleted`);
     } catch (err) {
@@ -1783,91 +1821,239 @@ export function AdminView({
         {tab === 'coupons' && (
           <div className="space-y-5">
             <form
-              onSubmit={handleAddCoupon}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200/80 bg-white p-5 dark:border-[#272A33] dark:bg-[#181A20] sm:grid-cols-12"
+              onSubmit={handleSaveCoupon}
+              className="space-y-4 rounded-2xl border border-amber-200/80 bg-white p-5 dark:border-[#2C2A22] dark:bg-[#181A20]"
             >
-              <input
-                type="text"
-                required
-                value={newCouponCode}
-                onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
-                placeholder="CODE (e.g. SAVE25)"
-                className="rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm uppercase text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white sm:col-span-3"
-              />
-              <select
-                value={newCouponType}
-                onChange={(e) => setNewCouponType(e.target.value as 'percent' | 'flat')}
-                className="rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white sm:col-span-2"
-              >
-                <option value="percent">% Off</option>
-                <option value="flat">Flat ₹ Off</option>
-              </select>
-              <input
-                type="number"
-                required
-                min="1"
-                value={newCouponValue}
-                onChange={(e) => setNewCouponValue(e.target.value)}
-                placeholder="Value"
-                className="rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white sm:col-span-2"
-              />
-              <input
-                type="text"
-                required
-                value={newCouponLabel}
-                onChange={(e) => setNewCouponLabel(e.target.value)}
-                placeholder="Short label (e.g. 25% festival discount)"
-                className="rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white sm:col-span-3"
-              />
-              <button
-                type="submit"
-                className="btn-yellow cursor-pointer rounded-xl px-4 py-2.5 text-xs font-bold sm:col-span-2"
-              >
-                Add Coupon
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                    {editingCouponCode ? `Edit Coupon: ${editingCouponCode}` : 'Create Coupon / Bundle Offer'}
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Example: Section = Sample Papers, Min Items = 6, Discount = 40% Off, Max Uses/User = 1.
+                  </p>
+                </div>
+                {editingCouponCode && (
+                  <button
+                    type="button"
+                    onClick={resetCouponForm}
+                    className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-[#343846] dark:text-gray-300"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Code
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(editingCouponCode)}
+                    value={newCouponCode}
+                    onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                    placeholder="BUNDLE40"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm font-semibold uppercase text-[#111827] disabled:bg-gray-100 disabled:text-gray-500 dark:border-[#343846] dark:bg-[#12141A] dark:text-white dark:disabled:bg-[#22252E]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Type
+                  </label>
+                  <select
+                    value={newCouponType}
+                    onChange={(e) => setNewCouponType(e.target.value as 'percent' | 'flat')}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  >
+                    <option value="percent">% Off</option>
+                    <option value="flat">Flat ₹ Off</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Value
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={newCouponType === 'percent' ? 100 : 10000}
+                    value={newCouponValue}
+                    onChange={(e) => setNewCouponValue(e.target.value)}
+                    placeholder="40"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Short Description Label
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newCouponLabel}
+                    onChange={(e) => setNewCouponLabel(e.target.value)}
+                    placeholder="Buy 6 PDFs & get 40% off"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 dark:border-[#262933] sm:grid-cols-12">
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Apply To Section
+                  </label>
+                  <select
+                    value={newCouponTarget}
+                    onChange={(e) => setNewCouponTarget(e.target.value)}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  >
+                    <option value="all">All Sections</option>
+                    <option value="__all_pdfs__">All PDFs &amp; Sample Papers</option>
+                    {categoryChoices.map((ch) => (
+                      <option key={ch.value} value={ch.value}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Min Items
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={newCouponMinItems}
+                    onChange={(e) => setNewCouponMinItems(e.target.value)}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Max / User
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1000"
+                    value={newCouponMaxPerUser}
+                    onChange={(e) => setNewCouponMaxPerUser(e.target.value)}
+                    title="0 = unlimited per user"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    Total Limit
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100000"
+                    value={newCouponMaxTotal}
+                    onChange={(e) => setNewCouponMaxTotal(e.target.value)}
+                    title="0 = unlimited total redemptions"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+                <div className="flex items-end sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="btn-yellow h-[42px] w-full cursor-pointer rounded-xl px-4 text-xs font-extrabold"
+                  >
+                    {editingCouponCode ? 'Save Changes' : 'Add Coupon'}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Tip: Set <strong>Max / User</strong> or <strong>Total Limit</strong> to <strong>0</strong> for unlimited uses.
+              </p>
             </form>
 
             <div className="divide-y divide-gray-100 rounded-2xl border border-amber-200/70 bg-white dark:divide-[#2C2A22] dark:border-[#2C2A22] dark:bg-[#17181D]">
               {coupons.length === 0 ? (
                 <p className="p-8 text-center text-sm text-gray-500">No coupons yet.</p>
               ) : (
-                coupons.map((c) => (
-                  <div
-                    key={c.code}
-                    className="flex flex-wrap items-center justify-between gap-3 p-4"
-                  >
-                    <div>
-                      <p className="text-sm font-extrabold tracking-wide text-[#111827] dark:text-white">
-                        {c.code}{' '}
-                        <span className="ml-1 text-xs font-bold text-amber-600 dark:text-amber-400">
-                          {c.type === 'percent' ? `${c.value}% off` : `₹${c.value} off`}
-                        </span>
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">{c.label}</p>
+                coupons.map((c) => {
+                  const targetName =
+                    !c.targetCategory || c.targetCategory === 'all'
+                      ? 'All Sections'
+                      : c.targetCategory === '__all_pdfs__'
+                      ? 'All PDFs & Sample Papers'
+                      : categoryChoices.find((ch) => ch.value === c.targetCategory)?.label ||
+                        c.targetCategory;
+                  const minItemsVal = Math.max(1, c.minItems ?? 1);
+                  const maxPerUserVal = c.maxUsesPerUser ?? 0;
+                  const maxTotalVal = c.maxTotalUses ?? 0;
+                  const usedVal = c.usedCount ?? 0;
+
+                  return (
+                    <div
+                      key={c.code}
+                      className="flex flex-wrap items-center justify-between gap-3 p-4"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-extrabold tracking-wide text-[#111827] dark:text-white">
+                          {c.code}{' '}
+                          <span className="ml-1 text-xs font-bold text-amber-600 dark:text-amber-400">
+                            {c.type === 'percent' ? `${c.value}% off` : `₹${c.value} off`}
+                          </span>
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{c.label}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[11px] font-semibold">
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                            {targetName}
+                          </span>
+                          <span className="rounded-md bg-blue-50 px-2 py-0.5 text-blue-800 dark:bg-blue-500/15 dark:text-blue-300">
+                            Min {minItemsVal} item{minItemsVal === 1 ? '' : 's'}
+                          </span>
+                          <span className="rounded-md bg-gray-100 px-2 py-0.5 text-gray-700 dark:bg-[#242731] dark:text-gray-300">
+                            Per user: {maxPerUserVal > 0 ? `${maxPerUserVal}x` : '∞'}
+                          </span>
+                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
+                            Used: {usedVal}
+                            {maxTotalVal > 0 ? ` / ${maxTotalVal}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleEditCoupon(c)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCoupon(c)}
+                          className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                            c.active
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-400'
+                          }`}
+                        >
+                          {c.active ? 'Active' : 'Paused'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCoupon(c.code)}
+                          aria-label={`Delete ${c.code}`}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleCoupon(c)}
-                        className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                          c.active
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                            : 'bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-400'
-                        }`}
-                      >
-                        {c.active ? 'Active' : 'Paused'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCoupon(c.code)}
-                        aria-label={`Delete ${c.code}`}
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

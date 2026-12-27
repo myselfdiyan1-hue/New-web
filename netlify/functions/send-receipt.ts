@@ -226,6 +226,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     pdfUrl?: unknown;
     supportPhone?: unknown;
     isPdf?: unknown;
+    items?: unknown;
   } = {};
 
   try {
@@ -258,6 +259,36 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       : '';
   const isPdf = Boolean(body.isPdf);
   const pdfLinks = parseDriveLinks(typeof body.pdfUrl === 'string' ? body.pdfUrl : '');
+  const parsedItems: Array<{
+    title: string;
+    isPdf: boolean;
+    links: ReturnType<typeof parseDriveLinks>;
+  }> = Array.isArray(body.items)
+    ? body.items
+        .slice(0, 30)
+        .map((raw) => {
+          const item = (raw && typeof raw === 'object' ? raw : {}) as {
+            title?: unknown;
+            pdfUrl?: unknown;
+            isPdf?: unknown;
+          };
+          const title = typeof item.title === 'string' ? item.title.trim().slice(0, 140) : '';
+          if (!title) return null;
+          return {
+            title,
+            isPdf: Boolean(item.isPdf),
+            links: parseDriveLinks(typeof item.pdfUrl === 'string' ? item.pdfUrl : ''),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    : [];
+  const effectiveItems =
+    parsedItems.length > 0
+      ? parsedItems
+      : courseTitle
+      ? [{ title: courseTitle, isPdf, links: pdfLinks }]
+      : [];
+  const hasAnyPdf = effectiveItems.some((item) => Boolean(item.links) || item.isPdf);
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
     return {
@@ -339,9 +370,44 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     const safeDate = escapeHtml(`${dateLabel} IST`);
     const safeAmount = escapeHtml(`₹${amountINR}`);
     const safeSupport = escapeHtml(supportPhone);
-    const productTypeLabel = isPdf ? 'PDF / Sample Paper' : 'Course / Batch';
+    const isMulti = effectiveItems.length > 1;
+    const productTypeLabel = isMulti
+      ? `${effectiveItems.length} Items`
+      : effectiveItems[0]?.isPdf
+      ? 'PDF / Sample Paper'
+      : 'Course / Batch';
 
-    const pdfBlockHtml = pdfLinks
+    const pdfBlockHtml = isMulti
+      ? `
+        <div style="margin:0 0 18px;">
+          <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#92400e;">
+            Your Purchased Items (${effectiveItems.length})
+          </p>
+          ${effectiveItems
+            .map(
+              (item) => `
+            <div style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;margin-bottom:8px;background:#fffdf5;">
+              <p style="margin:0;font-size:13px;font-weight:700;color:#111827;">${escapeHtml(item.title)}</p>
+              ${
+                item.links
+                  ? `<div style="margin-top:8px;">
+                      <a href="${escapeHtml(item.links.downloadUrl)}" target="_blank" rel="noopener noreferrer"
+                         style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;font-weight:700;font-size:12px;padding:8px 16px;border-radius:8px;margin-right:8px;">
+                        &#11015;&#65039; Download PDF
+                      </a>
+                      <a href="${escapeHtml(item.links.viewUrl)}" target="_blank" rel="noopener noreferrer"
+                         style="color:#b45309;font-size:12px;font-weight:600;text-decoration:underline;">
+                        ${item.links.isDrive ? 'Open Drive' : 'View Link'}
+                      </a>
+                    </div>`
+                  : `<p style="margin:4px 0 0;font-size:11px;color:#6b7280;">Unlocked in your account</p>`
+              }
+            </div>`
+            )
+            .join('')}
+        </div>
+      `
+      : pdfLinks
       ? `
         <div style="margin:24px 0 12px;text-align:center;">
           <a href="${escapeHtml(pdfLinks.downloadUrl)}" target="_blank" rel="noopener noreferrer"
@@ -420,7 +486,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
           </table>
 
           <p style="margin:18px 0 0;font-size:12px;color:#6b7280;line-height:1.6;text-align:center;">
-            Please keep this email as your official payment receipt. You can also access your purchased ${isPdf ? 'PDF' : 'course'} anytime from <strong>My Profile</strong> on our website.
+            Please keep this email as your official payment receipt. You can also access your purchased ${hasAnyPdf ? 'PDFs' : 'courses'} anytime from <strong>My Profile</strong> on our website.
           </p>
           ${supportBlockHtml}
         </td>
@@ -434,15 +500,22 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       ``,
       `Hi ${userName}, thank you for your purchase!`,
       ``,
-      `Item: ${courseTitle}`,
+      `Summary: ${courseTitle}`,
       `Order ID: ${orderId || orderRef || utr}`,
       `Reference: ${orderRef || '—'}`,
       `UTR / Transaction ID: ${utr}`,
       `Amount Paid: ₹${amountINR}`,
       `Date: ${dateLabel} IST`,
     ];
-    if (pdfLinks) {
-      textLines.push(``, `Download PDF: ${pdfLinks.downloadUrl}`, `View Link: ${pdfLinks.viewUrl}`);
+    if (effectiveItems.length > 0) {
+      textLines.push(``, `Items:`);
+      effectiveItems.forEach((item, idx) => {
+        textLines.push(`${idx + 1}. ${item.title}`);
+        if (item.links) {
+          textLines.push(`   Download PDF: ${item.links.downloadUrl}`);
+          textLines.push(`   View Link: ${item.links.viewUrl}`);
+        }
+      });
     }
     if (supportPhone) {
       textLines.push(``, `Support: ${supportPhone}`);
@@ -461,7 +534,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     await transporter.sendMail({
       from: `"${siteName.replace(/["<>]/g, '')}" <${gmailUser}>`,
       to: toEmail,
-      subject: `Invoice & ${isPdf ? 'PDF Download' : 'Access'} — ${courseTitle} (${orderRef || utr})`,
+      subject: `Invoice & ${hasAnyPdf ? 'PDF Download' : 'Access'} — ${courseTitle} (${orderRef || utr})`,
       text: textLines.join('\n'),
       html: htmlBody,
     });
@@ -471,7 +544,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       headers,
       body: JSON.stringify({
         status: 'sent',
-        message: `Invoice & ${isPdf ? 'PDF link ' : ''}sent to ${toEmail}`,
+        message: `Invoice & ${hasAnyPdf ? 'PDF link(s) ' : ''}sent to ${toEmail}`,
       }),
     };
   } catch (err) {

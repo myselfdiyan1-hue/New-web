@@ -121,12 +121,21 @@ service cloud.firestore {
 
     function isValidCoupon(data) {
       return data.keys().hasAll(['code', 'type', 'value', 'label', 'active', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['code', 'type', 'value', 'label', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'code', 'type', 'value', 'label', 'active',
+          'targetCategory', 'minItems', 'maxUsesPerUser', 'maxTotalUses', 'usedCount',
+          'createdAt', 'updatedAt'
+        ]) &&
         data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9_\\-]+$') &&
         data.type is string && data.type in ['percent', 'flat'] &&
         data.value is number && data.value >= 1 && data.value <= 10000 &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
         data.active is bool &&
+        (!('targetCategory' in data) || (data.targetCategory is string && data.targetCategory.size() <= 60)) &&
+        (!('minItems' in data) || (data.minItems is number && data.minItems >= 1 && data.minItems <= 100)) &&
+        (!('maxUsesPerUser' in data) || (data.maxUsesPerUser is number && data.maxUsesPerUser >= 0 && data.maxUsesPerUser <= 1000)) &&
+        (!('maxTotalUses' in data) || (data.maxTotalUses is number && data.maxTotalUses >= 0 && data.maxTotalUses <= 100000)) &&
+        (!('usedCount' in data) || (data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 100000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -177,6 +186,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'orderRef', 'userId', 'userName', 'userEmail', 'courseId', 'courseTitle',
+          'courseIds', 'courseTitles',
           'amountINR', 'currency', 'couponCode', 'utr', 'payerNote',
           'screenshotUrl', 'status', 'verifyMessage', 'createdAtLabel',
           'updatedAtLabel', 'createdAt', 'updatedAt'
@@ -187,6 +197,8 @@ service cloud.firestore {
         (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
         data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 128 &&
         data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 140 &&
+        (!('courseIds' in data) || (data.courseIds is list && data.courseIds.size() <= 50 && (data.courseIds.size() == 0 || data.courseIds[0] is string))) &&
+        (!('courseTitles' in data) || (data.courseTitles is list && data.courseTitles.size() <= 50 && (data.courseTitles.size() == 0 || data.courseTitles[0] is string))) &&
         data.amountINR is number && data.amountINR >= 0 && data.amountINR <= 100000 &&
         data.currency is string && data.currency in ['INR', 'BDT', 'USD'] &&
         (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 30)) &&
@@ -225,6 +237,15 @@ service cloud.firestore {
         data.userId is string && data.userId == uid &&
         data.courseId is string && data.courseId == courseId &&
         data.enrolledAt is timestamp;
+    }
+
+    function isValidCouponUsage(data, uid, code) {
+      return data.keys().hasAll(['code', 'userId', 'count', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'userId', 'count', 'updatedAt']) &&
+        data.userId is string && data.userId == uid &&
+        data.code is string && data.code == code &&
+        data.count is number && data.count >= 1 && data.count <= 1000 &&
+        data.updatedAt is timestamp;
     }
 
     function isValidUsedUtr(data, utrId) {
@@ -287,7 +308,8 @@ service cloud.firestore {
       allow delete: if isValidId(testimonialId) && (isAdmin() || (isSignedIn() && existing().authorId == request.auth.uid));
     }
 
-    // Coupons (students can look up a single code; only admin can list or modify)
+    // Coupons (students can look up a single code; only admin can list or modify rules;
+    // signed-in users can strictly increment usedCount by +1 upon redemption)
     match /coupons/{couponId} {
       allow get: if isValidId(couponId);
       allow list: if isAdmin();
@@ -295,11 +317,25 @@ service cloud.firestore {
         incoming().code == couponId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(couponId) && isValidCoupon(incoming()) &&
+      allow update: if isValidId(couponId) && isValidCoupon(incoming()) &&
         incoming().code == existing().code &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'value', 'label', 'active', 'updatedAt']);
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'type', 'value', 'label', 'active',
+              'targetCategory', 'minItems', 'maxUsesPerUser', 'maxTotalUses', 'usedCount',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+            incoming().usedCount == (('usedCount' in existing() ? existing().usedCount : 0) + 1)
+          )
+        );
       allow delete: if isAdmin() && isValidId(couponId);
     }
 
@@ -384,6 +420,23 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/courses/$(courseId));
       allow update: if false;
       allow delete: if isAdmin() && isValidId(uid) && isValidId(courseId);
+    }
+
+    // Per-user coupon redemption counters (strictly +1 increments by owner)
+    match /users/{uid}/couponUsages/{code} {
+      allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(code);
+      allow list: if (isOwner(uid) || isAdmin()) && resource.data.userId == uid;
+      allow create: if isOwner(uid) && isValidId(uid) && isValidId(code) &&
+        isValidCouponUsage(incoming(), uid, code) &&
+        incoming().count == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(uid) && isValidId(uid) && isValidId(code) &&
+        isValidCouponUsage(incoming(), uid, code) &&
+        incoming().userId == existing().userId &&
+        incoming().code == existing().code &&
+        incoming().count == existing().count + 1 &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid) && isValidId(code);
     }
 
     // Immutable global UTR lock: prevents reusing the same UTR across users or products

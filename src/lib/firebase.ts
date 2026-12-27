@@ -530,6 +530,21 @@ export async function deleteTestimonialAdmin(id: string): Promise<void> {
 
 /* ================= COUPONS ================= */
 
+function mapCouponDoc(id: string, data: Record<string, unknown>): CouponRule {
+  return {
+    code: String(data.code || id),
+    type: data.type === 'flat' ? 'flat' : 'percent',
+    value: Number(data.value || 10),
+    label: String(data.label || ''),
+    active: Boolean(data.active),
+    targetCategory: typeof data.targetCategory === 'string' ? data.targetCategory : 'all',
+    minItems: Math.max(1, Math.min(100, Math.floor(Number(data.minItems) || 1))),
+    maxUsesPerUser: Math.max(0, Math.min(1000, Math.floor(Number(data.maxUsesPerUser) || 0))),
+    maxTotalUses: Math.max(0, Math.min(100000, Math.floor(Number(data.maxTotalUses) || 0))),
+    usedCount: Math.max(0, Math.min(100000, Math.floor(Number(data.usedCount) || 0))),
+  };
+}
+
 export async function lookupCouponByCode(code: string): Promise<CouponRule | null> {
   const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode || cleanCode.length < 2) return null;
@@ -537,15 +552,9 @@ export async function lookupCouponByCode(code: string): Promise<CouponRule | nul
   try {
     const snap = await getDoc(doc(db, 'coupons', cleanCode));
     if (!snap.exists()) return null;
-    const data = snap.data();
+    const data = snap.data() as Record<string, unknown>;
     if (!data.active) return null;
-    return {
-      code: String(data.code),
-      type: data.type === 'flat' ? 'flat' : 'percent',
-      value: Number(data.value),
-      label: String(data.label),
-      active: Boolean(data.active),
-    };
+    return mapCouponDoc(snap.id, data);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -555,16 +564,7 @@ export async function fetchAllCouponsAdmin(): Promise<CouponRule[]> {
   const path = 'coupons';
   try {
     const snap = await getDocs(query(collection(db, path), limit(50)));
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        code: String(data.code || d.id),
-        type: data.type === 'flat' ? 'flat' : 'percent',
-        value: Number(data.value || 10),
-        label: String(data.label || ''),
-        active: Boolean(data.active),
-      };
-    });
+    return snap.docs.map((d) => mapCouponDoc(d.id, d.data() as Record<string, unknown>));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -578,22 +578,36 @@ export async function saveCouponAdmin(
   const path = `coupons/${code}`;
   try {
     const ref = doc(db, 'coupons', code);
+    const sanitizedTarget = (coupon.targetCategory || 'all')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 60) || 'all';
+    const minItems = Math.max(1, Math.min(100, Math.floor(Number(coupon.minItems) || 1)));
+    const maxUsesPerUser = Math.max(0, Math.min(1000, Math.floor(Number(coupon.maxUsesPerUser) || 0)));
+    const maxTotalUses = Math.max(0, Math.min(100000, Math.floor(Number(coupon.maxTotalUses) || 0)));
+
+    const sharedFields = {
+      type: coupon.type,
+      value: Math.max(1, Math.min(10000, Number(coupon.value) || 1)),
+      label: coupon.label.trim().slice(0, 80),
+      active: coupon.active !== false,
+      targetCategory: sanitizedTarget,
+      minItems,
+      maxUsesPerUser,
+      maxTotalUses,
+    };
+
     if (isCreate) {
       await setDoc(ref, {
         code,
-        type: coupon.type,
-        value: Math.max(1, Math.min(10000, Number(coupon.value) || 1)),
-        label: coupon.label.trim().slice(0, 80),
-        active: coupon.active !== false,
+        ...sharedFields,
+        usedCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(ref, {
-        type: coupon.type,
-        value: Math.max(1, Math.min(10000, Number(coupon.value) || 1)),
-        label: coupon.label.trim().slice(0, 80),
-        active: coupon.active !== false,
+        ...sharedFields,
         updatedAt: serverTimestamp(),
       });
     }
@@ -612,6 +626,60 @@ export async function deleteCouponAdmin(code: string): Promise<void> {
     await deleteDoc(doc(db, 'coupons', code));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchUserCouponUsage(uid: string, code: string): Promise<number> {
+  const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  if (!uid || cleanCode.length < 2) return 0;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'couponUsages', cleanCode));
+    if (!snap.exists()) return 0;
+    return Math.max(0, Math.floor(Number(snap.data().count) || 0));
+  } catch {
+    return 0;
+  }
+}
+
+export async function recordCouponRedemption(uid: string, code: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  if (!uid || cleanCode.length < 2) return;
+
+  // 1. Increment per-user usage counter
+  try {
+    const usageRef = doc(db, 'users', uid, 'couponUsages', cleanCode);
+    const usageSnap = await getDoc(usageRef);
+    if (!usageSnap.exists()) {
+      await setDoc(usageRef, {
+        code: cleanCode,
+        userId: uid,
+        count: 1,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const current = Math.max(0, Math.floor(Number(usageSnap.data().count) || 0));
+      await updateDoc(usageRef, {
+        count: Math.min(1000, current + 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Could not record per-user coupon usage:', formatReadableError(err));
+  }
+
+  // 2. Increment global coupon usedCount (best effort; skipped for static fallback codes)
+  try {
+    const couponRef = doc(db, 'coupons', cleanCode);
+    const couponSnap = await getDoc(couponRef);
+    if (couponSnap.exists()) {
+      const currentUsed = Math.max(0, Math.floor(Number(couponSnap.data().usedCount) || 0));
+      await updateDoc(couponRef, {
+        usedCount: Math.min(100000, currentUsed + 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Could not increment global coupon usedCount:', formatReadableError(err));
   }
 }
 
@@ -745,6 +813,12 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): PaymentOrder {
     userEmail: String(data.userEmail || ''),
     courseId: String(data.courseId || ''),
     courseTitle: String(data.courseTitle || 'Course'),
+    courseIds: Array.isArray(data.courseIds)
+      ? data.courseIds.map((x) => String(x)).filter(Boolean)
+      : undefined,
+    courseTitles: Array.isArray(data.courseTitles)
+      ? data.courseTitles.map((x) => String(x)).filter(Boolean)
+      : undefined,
     amountINR: Number(data.amountINR || 0),
     currency: data.currency === 'BDT' || data.currency === 'USD' ? data.currency : 'INR',
     couponCode: data.couponCode ? String(data.couponCode) : undefined,
@@ -769,7 +843,14 @@ export async function createPaymentOrder(
       throw new Error('Please enter a valid UTR / transaction reference (at least 6 characters).');
     }
     const label = nowLabel();
-    await setDoc(doc(db, 'orders', safeId), {
+    const safeCourseIds = Array.isArray(order.courseIds)
+      ? order.courseIds.slice(0, 50).map((id) => String(id).slice(0, 128)).filter(Boolean)
+      : [];
+    const safeCourseTitles = Array.isArray(order.courseTitles)
+      ? order.courseTitles.slice(0, 50).map((t) => String(t).trim().slice(0, 140)).filter(Boolean)
+      : [];
+
+    const payload: Record<string, unknown> = {
       orderRef: (order.orderRef || '').trim().toUpperCase().slice(0, 24),
       userId: order.userId,
       userName: (order.userName || 'Student').trim().slice(0, 80),
@@ -788,7 +869,14 @@ export async function createPaymentOrder(
       updatedAtLabel: label,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (safeCourseIds.length > 0) {
+      payload.courseIds = safeCourseIds;
+    }
+    if (safeCourseTitles.length > 0) {
+      payload.courseTitles = safeCourseTitles;
+    }
+    await setDoc(doc(db, 'orders', safeId), payload);
     return safeId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -860,15 +948,26 @@ export async function approveOrderAdmin(order: PaymentOrder, message?: string): 
       updatedAt: serverTimestamp(),
     });
 
-    if (order.userId && order.courseId) {
-      try {
-        await setDoc(doc(db, 'users', order.userId, 'enrollments', order.courseId), {
-          courseId: order.courseId,
-          userId: order.userId,
-          enrolledAt: serverTimestamp(),
-        });
-      } catch {
-        // Ignore if course doc was deleted; order still marked approved
+    const unlockIds = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(order.courseIds) ? order.courseIds : []),
+          ...(order.courseId ? [order.courseId] : []),
+        ].filter(Boolean)
+      )
+    );
+
+    if (order.userId && unlockIds.length > 0) {
+      for (const cid of unlockIds) {
+        try {
+          await setDoc(doc(db, 'users', order.userId, 'enrollments', cid), {
+            courseId: cid,
+            userId: order.userId,
+            enrolledAt: serverTimestamp(),
+          });
+        } catch {
+          // Ignore if course doc was deleted; order still marked approved
+        }
       }
       try {
         const enrollSnap = await getDocs(

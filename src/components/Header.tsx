@@ -1,4 +1,4 @@
-import { Menu, Moon, Sun, User } from 'lucide-react';
+import { Menu, Moon, ShoppingCart, Sun, User } from 'lucide-react';
 import type { CategoryId, UserSession } from '../types';
 import { BrandLogo } from './BrandLogo';
 
@@ -8,9 +8,11 @@ interface HeaderProps {
   activeCategory: CategoryId;
   isDark: boolean;
   user: UserSession | null;
+  cartCount?: number;
   onOpenDrawer: () => void;
   onNavigate: (category: CategoryId) => void;
   onToggleTheme: () => void;
+  onOpenCart?: () => void;
   onOpenAuth: () => void;
 }
 
@@ -28,9 +30,11 @@ export function Header({
   activeCategory,
   isDark,
   user,
+  cartCount = 0,
   onOpenDrawer,
   onNavigate,
   onToggleTheme,
+  onOpenCart,
   onOpenAuth,
 }: HeaderProps) {
   return (
@@ -90,6 +94,22 @@ export function Header({
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {onOpenCart && (
+            <button
+              type="button"
+              onClick={onOpenCart}
+              aria-label={`Open cart (${cartCount} item${cartCount === 1 ? '' : 's'})`}
+              className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-amber-50 text-amber-700 transition-all hover:scale-105 hover:bg-amber-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-[#25231C] dark:text-amber-300 dark:hover:bg-[#312E24]"
+            >
+              <ShoppingCart className="h-[18px] w-[18px]" />
+              {cartCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-extrabold text-[#111827] shadow-sm ring-2 ring-white dark:ring-[#141518]">
+                  {cartCount > 99 ? '99+' : cartCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}

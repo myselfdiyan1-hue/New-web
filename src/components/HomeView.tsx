@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Brain,
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -13,6 +14,7 @@ import {
   Mic,
   Plus,
   Quote,
+  ShoppingCart,
   Star,
   User,
   Video,
@@ -27,10 +29,12 @@ interface HomeViewProps {
   featuredCourses: CourseItem[];
   testimonials: Testimonial[];
   enrolledIds: string[];
+  cartIds?: string[];
   aboutText: string;
   aboutImageUrl?: string;
   onNavigate: (category: CategoryId) => void;
   onSelectCourse: (course: CourseItem) => void;
+  onToggleCart?: (course: CourseItem) => void;
   onOpenReviewModal: () => void;
 }
 
@@ -51,10 +55,12 @@ export function HomeView({
   featuredCourses,
   testimonials,
   enrolledIds,
+  cartIds = [],
   aboutText,
   aboutImageUrl,
   onNavigate,
   onSelectCourse,
+  onToggleCart,
   onOpenReviewModal,
 }: HomeViewProps) {
   const activeCategories = categories;
@@ -247,11 +253,38 @@ export function HomeView({
                     </span>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-amber-100/80 pt-3 dark:border-[#2C2A22]">
-                    <span className="text-sm font-semibold text-gray-700 transition-colors group-hover:text-amber-700 dark:text-gray-300 dark:group-hover:text-amber-300">
-                      View Details
-                    </span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111827] text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-white dark:text-[#111827]">
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-amber-100/80 pt-3 dark:border-[#2C2A22]">
+                    {onToggleCart && !isEnrolled && course.priceINR > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleCart(course);
+                        }}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                          cartIds.includes(course.id)
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                            : 'bg-amber-100/90 text-amber-900 hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25'
+                        }`}
+                      >
+                        {cartIds.includes(course.id) ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            In Cart
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingCart className="h-3.5 w-3.5" />
+                            Add to Cart
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="text-sm font-semibold text-gray-700 transition-colors group-hover:text-amber-700 dark:text-gray-300 dark:group-hover:text-amber-300">
+                        View Details
+                      </span>
+                    )}
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-white dark:text-[#111827]">
                       <ArrowUpRight className="h-4 w-4" />
                     </span>
                   </div>
