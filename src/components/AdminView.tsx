@@ -23,6 +23,7 @@ import {
   MessageCircle,
   Mic,
   Phone,
+  Play,
   Plus,
   QrCode,
   Search,
@@ -97,6 +98,7 @@ import type {
 } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { ImageUploadField } from './ImageUploadField';
+import { PaymentDemoModal } from './PaymentDemoModal';
 import { QR_STYLE_OPTIONS, QR_THEMES, StyledQrCode } from './StyledQrCode';
 import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
@@ -143,6 +145,7 @@ type AdminTab =
   | 'users'
   | 'coupons'
   | 'reviews'
+  | 'demo'
   | 'settings';
 
 export function AdminView({
@@ -215,6 +218,19 @@ export function AdminView({
 
   // Settings saving
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Compact Helpline Box modal editor index
+  const [editingHelplineIdx, setEditingHelplineIdx] = useState<number | null>(null);
+
+  // Payment Demo Studio state (for YouTube screen recording — zero real payments)
+  const [demoCourseId, setDemoCourseId] = useState('');
+  const [demoVerifyDelaySec, setDemoVerifyDelaySec] = useState<number>(5);
+  const [demoOverrideAmount, setDemoOverrideAmount] = useState('');
+  const [demoCouponCode, setDemoCouponCode] = useState('');
+  const [demoDiscountINR, setDemoDiscountINR] = useState('');
+  const [demoShowEmailLine, setDemoShowEmailLine] = useState(true);
+  const [demoEmail, setDemoEmail] = useState('student@gmail.com');
+  const [demoActiveCourse, setDemoActiveCourse] = useState<CourseItem | null>(null);
 
   // Email verification refresh state
   const [verifying, setVerifying] = useState(false);
@@ -1137,6 +1153,7 @@ export function AdminView({
                 { id: 'users', label: 'Users' },
                 { id: 'coupons', label: 'Coupons' },
                 { id: 'reviews', label: 'Reviews' },
+                { id: 'demo', label: 'Payment Demo' },
                 { id: 'settings', label: 'Site Settings' },
               ] as Array<{ id: AdminTab; label: string }>
             ).map((t) => (
@@ -2327,21 +2344,22 @@ export function AdminView({
               />
             </div>
 
-            {/* Helpline Square Boxes Editor (Logo + Link) */}
-            <div className="space-y-3.5 rounded-2xl border border-amber-200/80 bg-amber-50/35 p-4 dark:border-amber-500/25 dark:bg-amber-500/5">
+            {/* Helpline Square Boxes Editor (Compact Grid — Click Edit to modify logo & link) */}
+            <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/35 p-4 dark:border-amber-500/25 dark:bg-amber-500/5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
-                    Helpline Square Boxes (Logo + Link)
+                    Helpline Square Boxes
                   </h3>
                   <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-400">
-                    Only these clean square tiles appear in the Helpline / Support section. Upload a logo and paste a WhatsApp number, Telegram link, or email.
+                    Tap a box to edit its logo, name, and WhatsApp/Telegram/Email link.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={(settings.helplineCards?.length || 0) >= 12}
                   onClick={() => {
+                    const existing = settings.helplineCards || [];
                     const nextCard: HelplineCard = {
                       id: `hl-${Date.now()}`,
                       label: 'WhatsApp',
@@ -2352,8 +2370,9 @@ export function AdminView({
                     };
                     setSettings({
                       ...settings,
-                      helplineCards: [...(settings.helplineCards || []), nextCard],
+                      helplineCards: [...existing, nextCard],
                     });
+                    setEditingHelplineIdx(existing.length);
                   }}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-600 disabled:opacity-50"
                 >
@@ -2364,26 +2383,24 @@ export function AdminView({
 
               {(settings.helplineCards || []).length === 0 ? (
                 <div className="rounded-xl border border-dashed border-amber-300/80 bg-white/70 px-4 py-5 text-center text-xs text-gray-500 dark:border-amber-500/25 dark:bg-[#12141A]/70 dark:text-gray-400">
-                  No custom square boxes added yet. Click <strong>Add Box</strong> to add WhatsApp, Telegram, Email, etc. (Until added, fallback boxes use the contact fields below.)
+                  No boxes added yet. Click <strong>Add Box</strong> to add WhatsApp, Telegram, Email, etc.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
                   {(settings.helplineCards || []).map((card, idx) => {
-                    const updateCard = (patch: Partial<HelplineCard>) => {
-                      const next = [...(settings.helplineCards || [])];
-                      next[idx] = { ...next[idx], ...patch };
-                      setSettings({ ...settings, helplineCards: next });
-                    };
                     const moveCard = (dir: -1 | 1) => {
                       const next = [...(settings.helplineCards || [])];
                       const target = idx + dir;
                       if (target < 0 || target >= next.length) return;
                       [next[idx], next[target]] = [next[target], next[idx]];
                       setSettings({ ...settings, helplineCards: next });
+                      if (editingHelplineIdx === idx) setEditingHelplineIdx(target);
+                      else if (editingHelplineIdx === target) setEditingHelplineIdx(idx);
                     };
                     const removeCard = () => {
                       const next = (settings.helplineCards || []).filter((_, i) => i !== idx);
                       setSettings({ ...settings, helplineCards: next });
+                      setEditingHelplineIdx(null);
                     };
                     const FallbackIcon =
                       card.icon === 'telegram'
@@ -2401,233 +2418,77 @@ export function AdminView({
                     return (
                       <div
                         key={card.id || idx}
-                        className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xs dark:border-[#2C2F3A] dark:bg-[#12141A]"
+                        className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-2.5 text-center shadow-xs dark:border-[#2C2F3A] dark:bg-[#12141A]"
                       >
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 text-amber-600 dark:border-[#343846] dark:bg-[#1B1E27]">
-                              {card.logoUrl ? (
-                                <img
-                                  src={card.logoUrl}
-                                  alt={card.label || 'Logo'}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <FallbackIcon className="h-4 w-4" />
-                              )}
-                            </span>
-                            <span className="text-xs font-bold text-[#111827] dark:text-white">
-                              Box #{idx + 1}: {card.label || 'Untitled'}
-                            </span>
-                          </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditingHelplineIdx(idx)}
+                          className="flex flex-1 cursor-pointer flex-col items-center justify-center py-2 transition-opacity hover:opacity-80"
+                        >
+                          <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 text-amber-600 dark:border-[#343846] dark:bg-[#1B1E27]">
+                            {card.logoUrl ? (
+                              <img
+                                src={card.logoUrl}
+                                alt={card.label || 'Logo'}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <FallbackIcon className="h-5 w-5" />
+                            )}
+                          </span>
+                          <span className="mt-2 line-clamp-1 text-xs font-extrabold text-[#111827] dark:text-white">
+                            {card.label || 'Untitled'}
+                          </span>
+                          <span className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">
+                            {card.subtitle || card.url || 'Tap to edit'}
+                          </span>
+                        </button>
+
+                        <div className="mt-2 flex items-center justify-between gap-1 border-t border-gray-100 pt-2 dark:border-[#252834]">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => moveCard(-1)}
                               disabled={idx === 0}
-                              title="Move up"
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300 dark:hover:bg-[#1F2330]"
+                              title="Move earlier"
+                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
                             >
-                              <ArrowUp className="h-3.5 w-3.5" />
+                              <ArrowUp className="h-3 w-3" />
                             </button>
                             <button
                               type="button"
                               onClick={() => moveCard(1)}
                               disabled={idx === (settings.helplineCards?.length || 0) - 1}
-                              title="Move down"
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-35 dark:border-[#343846] dark:text-gray-300 dark:hover:bg-[#1F2330]"
+                              title="Move later"
+                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
                             >
-                              <ArrowDown className="h-3.5 w-3.5" />
+                              <ArrowDown className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingHelplineIdx(idx)}
+                              title="Edit box"
+                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+                            >
+                              <Edit3 className="h-3 w-3" />
                             </button>
                             <button
                               type="button"
                               onClick={removeCard}
-                              title="Remove box"
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/15"
+                              title="Delete box"
+                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-400"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3 w-3" />
                             </button>
                           </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div>
-                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                              Title / Label
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={40}
-                              placeholder="e.g. WhatsApp"
-                              value={card.label}
-                              onChange={(e) => updateCard({ label: e.target.value })}
-                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                              Subtitle (optional)
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={48}
-                              placeholder="e.g. Fast reply"
-                              value={card.subtitle || ''}
-                              onChange={(e) => updateCard({ subtitle: e.target.value })}
-                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                              Link / Number / Email
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={320}
-                              placeholder="e.g. https://wa.me/91..., https://t.me/..., or mail@site.com"
-                              value={card.url}
-                              onChange={(e) => updateCard({ url: e.target.value })}
-                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                              Fallback Icon
-                            </label>
-                            <select
-                              value={card.icon || 'whatsapp'}
-                              onChange={(e) =>
-                                updateCard({ icon: e.target.value as HelplineCardIcon })
-                              }
-                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
-                            >
-                              <option value="whatsapp">WhatsApp</option>
-                              <option value="telegram">Telegram</option>
-                              <option value="email">Email</option>
-                              <option value="phone">Phone / Call</option>
-                              <option value="support">Support Headset</option>
-                              <option value="globe">Website / Other</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="mt-3">
-                          <ImageUploadField
-                            label="Box Logo Image (optional square icon)"
-                            value={card.logoUrl || ''}
-                            onChange={(logoUrl) => updateCard({ logoUrl })}
-                            aspect="square"
-                            maxWidth={160}
-                            maxHeight={160}
-                            maxBytes={35_000}
-                            helperText="Square PNG/JPG/WebP logo shown inside this box."
-                          />
                         </div>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
-
-            {/* Direct Student Contact Options */}
-            <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-500/25 dark:bg-emerald-500/5">
-              <div>
-                <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
-                  Direct Student Contact Options
-                </h3>
-                <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-400">
-                  Shown as clickable chat/email/Telegram buttons in Helpline/Support and Checkout so students can message you directly.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Direct WhatsApp Chat Number
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={20}
-                    placeholder="e.g. 6295716501"
-                    value={settings.contactWhatsapp || ''}
-                    onChange={(e) =>
-                      setSettings({ ...settings, contactWhatsapp: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Support Email Address
-                  </label>
-                  <input
-                    type="email"
-                    maxLength={120}
-                    placeholder="e.g. support@yoursite.com"
-                    value={settings.contactEmail || ''}
-                    onChange={(e) =>
-                      setSettings({ ...settings, contactEmail: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Telegram Support Link (optional)
-                  </label>
-                  <input
-                    type="url"
-                    maxLength={300}
-                    placeholder="https://t.me/yourusername"
-                    value={settings.contactTelegramUrl || ''}
-                    onChange={(e) =>
-                      setSettings({ ...settings, contactTelegramUrl: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  Helpline 1 (WhatsApp/Call)
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={6}
-                  maxLength={20}
-                  value={settings.helplinePrimary}
-                  onChange={(e) => setSettings({ ...settings, helplinePrimary: e.target.value })}
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  Helpline 2 (WhatsApp/Call)
-                </label>
-                <input
-                  type="text"
-                  maxLength={20}
-                  value={settings.helplineSecondary}
-                  onChange={(e) => setSettings({ ...settings, helplineSecondary: e.target.value })}
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  Helpline 3 (Call Support)
-                </label>
-                <input
-                  type="text"
-                  maxLength={20}
-                  value={settings.helplineTertiary}
-                  onChange={(e) => setSettings({ ...settings, helplineTertiary: e.target.value })}
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                />
-              </div>
             </div>
 
             <button
@@ -2639,6 +2500,186 @@ export function AdminView({
               {savingSettings ? 'Saving…' : 'Save Site Settings'}
             </button>
           </form>
+        )}
+        {/* PAYMENT DEMO STUDIO TAB (For YouTube Tutorial Screen Recording) */}
+        {tab === 'demo' && (
+          <div className="space-y-5 rounded-2xl border border-gray-200/80 bg-white p-5 sm:p-6 dark:border-[#272A33] dark:bg-[#181A20]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#111827] dark:text-white">
+                  Payment Demo Studio (Screen Recording Mode)
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                  Select any PDF or course to preview the exact payment page, auto-verification spinner, and animated success screen for your YouTube tutorial video. <strong>No real money, no orders, no emails, and no database changes</strong> are made.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Select Product to Record
+                </label>
+                <select
+                  value={demoCourseId}
+                  onChange={(e) => setDemoCourseId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                >
+                  <option value="">
+                    {courses.length === 0
+                      ? 'No products yet (add a course/PDF first)'
+                      : 'Choose a PDF or Course…'}
+                  </option>
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      [{isPdfProduct(c) ? 'PDF' : 'Course'}] {c.title} — ₹{c.priceINR}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Auto-Verify Delay
+                </label>
+                <select
+                  value={demoVerifyDelaySec}
+                  onChange={(e) => setDemoVerifyDelaySec(Number(e.target.value))}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                >
+                  <option value={3}>Auto-verify after 3 seconds</option>
+                  <option value={5}>Auto-verify after 5 seconds (Recommended)</option>
+                  <option value={8}>Auto-verify after 8 seconds</option>
+                  <option value={12}>Auto-verify after 12 seconds</option>
+                  <option value={0}>Manual only (click &ldquo;Check Now&rdquo; to verify)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Custom Demo Amount ₹ (optional)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  placeholder="Leave blank to use product's real price"
+                  value={demoOverrideAmount}
+                  onChange={(e) => setDemoOverrideAmount(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Preview Coupon Code (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={24}
+                  placeholder="e.g. SAVE20"
+                  value={demoCouponCode}
+                  onChange={(e) => setDemoCouponCode(e.target.value.toUpperCase())}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm uppercase text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Preview Discount ₹ (optional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  placeholder="e.g. 20"
+                  value={demoDiscountINR}
+                  onChange={(e) => setDemoDiscountINR(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-xl border border-gray-200/80 bg-gray-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#2C2F3A] dark:bg-[#12141A]">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={demoShowEmailLine}
+                  onChange={(e) => setDemoShowEmailLine(e.target.checked)}
+                  className="h-4 w-4 rounded accent-amber-500"
+                />
+                Show &ldquo;Invoice sent to email&rdquo; badge on success screen
+              </label>
+              {demoShowEmailLine && (
+                <input
+                  type="email"
+                  maxLength={120}
+                  value={demoEmail}
+                  onChange={(e) => setDemoEmail(e.target.value)}
+                  placeholder="student@gmail.com"
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-[#111827] sm:w-56 dark:border-[#343846] dark:bg-[#181B24] dark:text-white"
+                />
+              )}
+            </div>
+
+            {/* Quick Product Pick Cards (optional fast tap on mobile) */}
+            {courses.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Quick Select
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {courses.slice(0, 6).map((c) => {
+                    const active = demoCourseId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setDemoCourseId(c.id)}
+                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors ${
+                          active
+                            ? 'border-amber-500 bg-amber-50 dark:border-amber-400/70 dark:bg-amber-500/15'
+                            : 'border-gray-200 bg-white hover:bg-gray-50 dark:border-[#2C2F3A] dark:bg-[#12141A] dark:hover:bg-[#1C1F2A]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#111827] dark:text-white">
+                            {c.title}
+                          </p>
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                            {isPdfProduct(c) ? 'PDF' : 'Course'} · ₹{c.priceINR}
+                          </p>
+                        </div>
+                        {active && (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={courses.length === 0}
+              onClick={() => {
+                const chosen =
+                  courses.find((c) => c.id === demoCourseId) || courses[0] || null;
+                if (!chosen) return;
+                setDemoCourseId(chosen.id);
+                setDemoActiveCourse(chosen);
+              }}
+              className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold disabled:opacity-50 sm:w-auto"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Start Payment Demo
+            </button>
+
+            <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              Tip: Uses a non-payable sample QR code so viewers cannot accidentally send money from your video frame. Your configured tick color and brand logo match the real checkout page.
+            </p>
+          </div>
         )}
       </main>
 
@@ -3368,6 +3409,162 @@ export function AdminView({
           </div>
         </div>
       )}
+
+      {/* Compact Helpline Box Editor Modal */}
+      {editingHelplineIdx !== null &&
+        settings.helplineCards &&
+        settings.helplineCards[editingHelplineIdx] && (() => {
+          const card = settings.helplineCards[editingHelplineIdx];
+          const updateCard = (patch: Partial<HelplineCard>) => {
+            const next = [...(settings.helplineCards || [])];
+            next[editingHelplineIdx] = { ...next[editingHelplineIdx], ...patch };
+            setSettings({ ...settings, helplineCards: next });
+          };
+          const removeCard = () => {
+            const next = (settings.helplineCards || []).filter(
+              (_, i) => i !== editingHelplineIdx
+            );
+            setSettings({ ...settings, helplineCards: next });
+            setEditingHelplineIdx(null);
+          };
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+              role="dialog"
+              aria-modal="true"
+            >
+              <button
+                type="button"
+                onClick={() => setEditingHelplineIdx(null)}
+                className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
+                aria-label="Close"
+              />
+              <div className="animate-sheet-up relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl dark:bg-[#181A20] sm:rounded-3xl">
+                <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-[#272A33]">
+                  <h3 className="text-base font-extrabold text-[#111827] dark:text-white">
+                    Edit Helpline Box #{editingHelplineIdx + 1}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingHelplineIdx(null)}
+                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-[#242731] dark:text-gray-300"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Title / Label
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      placeholder="e.g. WhatsApp"
+                      value={card.label}
+                      onChange={(e) => updateCard({ label: e.target.value })}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Subtitle (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={48}
+                      placeholder="e.g. Fast reply"
+                      value={card.subtitle || ''}
+                      onChange={(e) => updateCard({ subtitle: e.target.value })}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Link / Number / Email
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={320}
+                      placeholder="e.g. 9775233336, https://t.me/..., or mail@site.com"
+                      value={card.url}
+                      onChange={(e) => updateCard({ url: e.target.value })}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Fallback Icon
+                    </label>
+                    <select
+                      value={card.icon || 'whatsapp'}
+                      onChange={(e) =>
+                        updateCard({ icon: e.target.value as HelplineCardIcon })
+                      }
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    >
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="telegram">Telegram</option>
+                      <option value="email">Email</option>
+                      <option value="phone">Phone / Call</option>
+                      <option value="support">Support Headset</option>
+                      <option value="globe">Website / Other</option>
+                    </select>
+                  </div>
+                  <ImageUploadField
+                    label="Box Logo Image (optional square icon)"
+                    value={card.logoUrl || ''}
+                    onChange={(logoUrl) => updateCard({ logoUrl })}
+                    aspect="square"
+                    maxWidth={160}
+                    maxHeight={160}
+                    maxBytes={35_000}
+                    helperText="Square PNG/JPG/WebP logo shown inside this box."
+                  />
+                </div>
+
+                <div className="mt-5 flex items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-[#272A33]">
+                  <button
+                    type="button"
+                    onClick={removeCard}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingHelplineIdx(null)}
+                    className="btn-yellow inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Done (Save Settings Next)
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+      {/* Payment Demo Modal for YouTube Screen Recording */}
+      <PaymentDemoModal
+        course={demoActiveCourse}
+        siteSettings={settings}
+        paymentSettings={paymentSettings}
+        verifyDelaySec={demoVerifyDelaySec}
+        overrideAmountINR={
+          demoOverrideAmount.trim() !== '' && Number(demoOverrideAmount) > 0
+            ? Number(demoOverrideAmount)
+            : null
+        }
+        demoCouponCode={demoCouponCode}
+        demoDiscountINR={Number(demoDiscountINR) || 0}
+        showEmailReceiptLine={demoShowEmailLine}
+        demoEmail={demoEmail}
+        onClose={() => setDemoActiveCourse(null)}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

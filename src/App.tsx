@@ -172,6 +172,21 @@ export default function App() {
     }
   }, []);
 
+  const syncUserEnrollmentsFromCloud = useCallback(async (uid: string): Promise<number | null> => {
+    try {
+      const cloudEnrolled = await fetchUserEnrollments(uid);
+      setEnrolledIds(cloudEnrolled);
+      try {
+        localStorage.setItem('fl_enrolled', JSON.stringify(cloudEnrolled));
+      } catch {
+        // ignore storage errors
+      }
+      return cloudEnrolled.length;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.removeItem('fl_testimonials');
@@ -185,25 +200,32 @@ export default function App() {
       setCustomDisplayName(null);
       setAuthReady(true);
       if (u) {
-        let count = 0;
+        const syncedCount = await syncUserEnrollmentsFromCloud(u.uid);
         try {
-          const cloudEnrolled = await fetchUserEnrollments(u.uid);
-          count = cloudEnrolled.length;
-          if (cloudEnrolled.length > 0) {
-            setEnrolledIds((prev) => Array.from(new Set([...prev, ...cloudEnrolled])));
-          }
-        } catch {
-          // ignore read failure on fresh user
-        }
-        try {
-          await upsertUserProfile(u, count);
+          await upsertUserProfile(u, syncedCount ?? 0);
         } catch {
           // ignore non-critical profile sync error
         }
       }
     });
     return unsub;
-  }, [refreshCloudCatalog]);
+  }, [refreshCloudCatalog, syncUserEnrollmentsFromCloud]);
+
+  // Keep user's unlocked items synced with Firestore when returning to the tab/window
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const handleFocusSync = () => {
+      if (document.visibilityState === 'visible') {
+        void syncUserEnrollmentsFromCloud(firebaseUser.uid);
+      }
+    };
+    window.addEventListener('focus', handleFocusSync);
+    document.addEventListener('visibilitychange', handleFocusSync);
+    return () => {
+      window.removeEventListener('focus', handleFocusSync);
+      document.removeEventListener('visibilitychange', handleFocusSync);
+    };
+  }, [firebaseUser, syncUserEnrollmentsFromCloud]);
 
   useEffect(() => {
     const syncRoute = () => setIsAdminRoute(isAdminPath());
@@ -314,6 +336,10 @@ export default function App() {
     setIsAdminRoute(false);
     setSelectedCourse(null);
     setActiveCategory('home');
+    void refreshCloudCatalog();
+    if (firebaseUser) {
+      void syncUserEnrollmentsFromCloud(firebaseUser.uid);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -373,8 +399,10 @@ export default function App() {
     }
     setCustomDisplayName(null);
     setLocalUser(null);
+    setEnrolledIds([]);
     try {
       localStorage.removeItem('fl_user');
+      localStorage.removeItem('fl_enrolled');
     } catch {
       // ignore
     }

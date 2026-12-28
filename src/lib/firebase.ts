@@ -786,10 +786,9 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
 export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<void> {
   const path = 'settings/site';
   try {
-    const cleanPrimary = settings.helplinePrimary.trim().slice(0, 20);
-    if (cleanPrimary.length < 6) {
-      throw new Error('Helpline 1 must be at least 6 digits.');
-    }
+    const cleanPrimary =
+      (settings.helplinePrimary || '').trim().slice(0, 20) ||
+      DEFAULT_SITE_SETTINGS.helplinePrimary;
     const cleanAbout = (settings.aboutText || '').trim().slice(0, 600);
     const cleanContactEmail = (settings.contactEmail || '').trim().slice(0, 120);
     if (cleanContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContactEmail)) {
@@ -1136,10 +1135,7 @@ export async function upsertUserProfile(user: User, enrolledCount = 0): Promise<
         name: safeName,
         email: safeEmail,
         photoUrl: safePhoto,
-        enrolledCount: Math.max(
-          Number(snap.data().enrolledCount || 0),
-          Math.max(0, Math.min(1000, enrolledCount))
-        ),
+        enrolledCount: Math.max(0, Math.min(1000, enrolledCount)),
         lastLoginLabel: label,
         updatedAt: serverTimestamp(),
       });
