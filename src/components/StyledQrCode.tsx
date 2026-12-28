@@ -104,6 +104,43 @@ interface StyledQrCodeProps {
   accentColor?: string;
 }
 
+/**
+ * Builds an NPCI-compliant UPI payment URI with exact 2-decimal amount and %20 encoding
+ * (avoiding '+' which can fail on PhonePe, Paytm, BHIM, FamPay, or bank apps).
+ */
+export function buildUpiPaymentUri(params: {
+  upiId: string;
+  payeeName: string;
+  amountINR: number;
+  note?: string;
+}): string {
+  const pa = params.upiId.trim();
+  if (!pa) return '';
+  const pn =
+    params.payeeName
+      .replace(/[^a-zA-Z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40) || 'Merchant';
+  const am = Number.isFinite(params.amountINR) && params.amountINR > 0
+    ? Number(params.amountINR).toFixed(2)
+    : '';
+  const tn = (params.note || 'Payment')
+    .replace(/[^a-zA-Z0-9 -]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 32);
+
+  const parts = [
+    `pa=${encodeURIComponent(pa)}`,
+    `pn=${encodeURIComponent(pn)}`,
+  ];
+  if (am) parts.push(`am=${am}`);
+  parts.push('cu=INR');
+  if (tn) parts.push(`tn=${encodeURIComponent(tn)}`);
+  return `upi://pay?${parts.join('&')}`;
+}
+
 function isFinderZone(row: number, col: number, count: number): boolean {
   const inTopLeft = row < 7 && col < 7;
   const inTopRight = row < 7 && col >= count - 7;
@@ -149,11 +186,11 @@ export function StyledQrCode({
   const cfg = minimal
     ? {
         ...baseCfg,
-        fg: '#111827',
-        fgEnd: '#111827',
+        fg: '#000000',
+        fgEnd: '#000000',
         bg: '#FFFFFF',
-        eyeOuter: '#111827',
-        eyeInner: '#111827',
+        eyeOuter: '#000000',
+        eyeInner: '#000000',
         frame: accentColor || '#6366F1',
       }
     : baseCfg;
@@ -191,7 +228,7 @@ export function StyledQrCode({
     const qr = QRCode.create(value, { errorCorrectionLevel: 'H' });
     const modules = qr.modules;
     const count = modules.size;
-    const margin = Math.round(pixelSize * 0.085);
+    const margin = Math.round(pixelSize * (minimal ? 0.095 : 0.085));
     const drawArea = pixelSize - margin * 2;
     const cell = drawArea / count;
 
@@ -256,11 +293,11 @@ export function StyledQrCode({
     grad.addColorStop(0, cfg.fg);
     grad.addColorStop(1, cfg.fgEnd);
 
-    // Center cutout zone when logo present
-    const logoBadgeSize = logoImg ? drawArea * 0.24 : 0;
+    // Smaller center cutout zone when logo present so every UPI scanner reads reliably
+    const logoBadgeSize = logoImg ? drawArea * 0.18 : 0;
     const logoHalf = logoBadgeSize / 2;
     const center = pixelSize / 2;
-    const clearPad = cell * 0.65;
+    const clearPad = cell * 0.35;
 
     ctx.fillStyle = grad;
     for (let r = 0; r < count; r += 1) {

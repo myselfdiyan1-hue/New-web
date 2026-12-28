@@ -698,6 +698,8 @@ export default function App() {
         siteSettings={siteSettings}
         siteName={siteSettings.siteName}
         user={activeUser}
+        demoMode={Boolean(isAdminUser(firebaseUser) && paymentSettings.adminDemoMode)}
+        onDemoDone={() => showToast('Demo checkout completed — no real payment recorded.')}
         onOpenAuth={() => setAuthOpen(true)}
         onClose={() => setCheckoutPayload(null)}
         onConfirmEnroll={handleEnrollMany}

@@ -191,6 +191,7 @@ export interface PaymentSettings {
   autoVerifyEnabled: boolean;
   verifyEndpointUrl: string;
   successTickColor?: string;
+  adminDemoMode?: boolean;
 }
 
 export interface AdminPaymentSecrets {

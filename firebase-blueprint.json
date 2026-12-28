@@ -118,6 +118,7 @@
         "autoVerifyEnabled": { "type": "boolean" },
         "verifyEndpointUrl": { "type": "string", "maxLength": 300 },
         "successTickColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "adminDemoMode": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["upiId", "payeeName", "qrTheme", "qrStyle", "autoVerifyEnabled", "updatedAt"]

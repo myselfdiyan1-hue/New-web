@@ -202,6 +202,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   autoVerifyEnabled: true,
   verifyEndpointUrl: '',
   successTickColor: '#10b981',
+  adminDemoMode: false,
 };
 
 function sanitizeHexColor(value: string | undefined, fallback = '#10b981'): string {
@@ -835,6 +836,7 @@ export async function fetchPaymentSettings(): Promise<PaymentSettings | null> {
         typeof data.successTickColor === 'string' ? data.successTickColor : undefined,
         '#10b981'
       ),
+      adminDemoMode: Boolean(data.adminDemoMode),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -854,6 +856,7 @@ export async function savePaymentSettingsAdmin(settings: PaymentSettings): Promi
       autoVerifyEnabled: Boolean(settings.autoVerifyEnabled),
       verifyEndpointUrl: sanitizeHttpUrl(settings.verifyEndpointUrl, 300),
       successTickColor: sanitizeHexColor(settings.successTickColor, '#10b981'),
+      adminDemoMode: Boolean(settings.adminDemoMode),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -922,7 +925,9 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): PaymentOrder {
 }
 
 export async function createPaymentOrder(
-  order: Omit<PaymentOrder, 'id' | 'status' | 'createdAtLabel' | 'updatedAtLabel'>
+  order: Omit<PaymentOrder, 'id' | 'status' | 'createdAtLabel' | 'updatedAtLabel'> & {
+    status?: OrderStatus;
+  }
 ): Promise<string> {
   const safeId = `ord-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const path = `orders/${safeId}`;
@@ -952,7 +957,7 @@ export async function createPaymentOrder(
       utr: cleanUtr,
       payerNote: (order.payerNote || '').trim().slice(0, 200),
       screenshotUrl: sanitizeImageUrl(order.screenshotUrl, 220000),
-      status: 'pending',
+      status: order.status === 'approved' ? 'approved' : 'pending',
       verifyMessage: (order.verifyMessage || 'Waiting for verification').trim().slice(0, 240),
       createdAtLabel: label,
       updatedAtLabel: label,

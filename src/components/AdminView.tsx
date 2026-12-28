@@ -99,7 +99,12 @@ import type {
 import { BrandLogo } from './BrandLogo';
 import { ImageUploadField } from './ImageUploadField';
 import { PaymentDemoModal } from './PaymentDemoModal';
-import { QR_STYLE_OPTIONS, QR_THEMES, StyledQrCode } from './StyledQrCode';
+import {
+  buildUpiPaymentUri,
+  QR_STYLE_OPTIONS,
+  QR_THEMES,
+  StyledQrCode,
+} from './StyledQrCode';
 import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
@@ -231,6 +236,7 @@ export function AdminView({
   const [demoShowEmailLine, setDemoShowEmailLine] = useState(true);
   const [demoEmail, setDemoEmail] = useState('student@gmail.com');
   const [demoActiveCourse, setDemoActiveCourse] = useState<CourseItem | null>(null);
+  const [togglingAdminDemo, setTogglingAdminDemo] = useState(false);
 
   // Email verification refresh state
   const [verifying, setVerifying] = useState(false);
@@ -271,8 +277,12 @@ export function AdminView({
   const previewUpiUri = useMemo(() => {
     const id = paymentSettings.upiId.trim() || 'yourname@fam';
     const pn = paymentSettings.payeeName.trim() || settings.siteName || 'Friendly Learning';
-    const params = new URLSearchParams({ pa: id, pn, am: '99', cu: 'INR', tn: 'Sample Preview' });
-    return `upi://pay?${params.toString()}`;
+    return buildUpiPaymentUri({
+      upiId: id,
+      payeeName: pn,
+      amountINR: 99,
+      note: 'Sample Preview',
+    });
   }, [paymentSettings.upiId, paymentSettings.payeeName, settings.siteName]);
 
   const loadAdminData = useCallback(async () => {
@@ -2504,13 +2514,82 @@ export function AdminView({
         {/* PAYMENT DEMO STUDIO TAB (For YouTube Tutorial Screen Recording) */}
         {tab === 'demo' && (
           <div className="space-y-5 rounded-2xl border border-gray-200/80 bg-white p-5 sm:p-6 dark:border-[#272A33] dark:bg-[#181A20]">
+            {/* ON/OFF Toggle for Admin Account Storefront Demo Checkout */}
+            <div
+              className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+                paymentSettings.adminDemoMode
+                  ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-500/10'
+                  : 'border-gray-200 bg-gray-50/70 dark:border-[#2C2F3A] dark:bg-[#12141A]'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                    Admin Account Demo Checkout
+                  </h3>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      paymentSettings.adminDemoMode
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-gray-200 text-gray-700 dark:bg-[#2A2D39] dark:text-gray-300'
+                    }`}
+                  >
+                    {paymentSettings.adminDemoMode ? 'ON — Demo Mode' : 'OFF — Live Payment'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
+                  When <strong>ON</strong>, your admin account can add multiple items to cart and tap <strong>Buy Now</strong> on the real website to record a full demo payment (no real money, no orders, no emails). When <strong>OFF</strong>, even your admin account pays normally.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(paymentSettings.adminDemoMode)}
+                disabled={togglingAdminDemo}
+                onClick={async () => {
+                  setTogglingAdminDemo(true);
+                  setErrorMsg(null);
+                  const nextVal = !paymentSettings.adminDemoMode;
+                  const updated: PaymentSettings = {
+                    ...paymentSettings,
+                    adminDemoMode: nextVal,
+                  };
+                  try {
+                    await savePaymentSettingsAdmin(updated);
+                    setPaymentSettings(updated);
+                    await onDataUpdated();
+                    onNotify(
+                      nextVal
+                        ? 'Admin Demo Mode ON — Buy Now uses demo payment for admin!'
+                        : 'Admin Demo Mode OFF — Live payment restored for admin.'
+                    );
+                  } catch (err) {
+                    setErrorMsg(
+                      formatReadableError(err, 'Could not update Admin Demo Mode setting.')
+                    );
+                  } finally {
+                    setTogglingAdminDemo(false);
+                  }
+                }}
+                className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors disabled:opacity-60 ${
+                  paymentSettings.adminDemoMode ? 'bg-emerald-600' : 'bg-gray-300 dark:bg-[#343846]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition-transform ${
+                    paymentSettings.adminDemoMode ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold text-[#111827] dark:text-white">
-                  Payment Demo Studio (Screen Recording Mode)
+                  Quick Single-Product Demo Preview
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-                  Select any PDF or course to preview the exact payment page, auto-verification spinner, and animated success screen for your YouTube tutorial video. <strong>No real money, no orders, no emails, and no database changes</strong> are made.
+                  Or pick any PDF or course below to launch a standalone preview right inside Admin Panel. <strong>No real money, no orders, no emails, and no database changes</strong> are made.
                 </p>
               </div>
             </div>
@@ -2551,7 +2630,7 @@ export function AdminView({
                   <option value={5}>Auto-verify after 5 seconds (Recommended)</option>
                   <option value={8}>Auto-verify after 8 seconds</option>
                   <option value={12}>Auto-verify after 12 seconds</option>
-                  <option value={0}>Manual only (click &ldquo;Check Now&rdquo; to verify)</option>
+                  <option value={0}>Manual only (enter UTR &amp; click &ldquo;Verify&rdquo;)</option>
                 </select>
               </div>
 

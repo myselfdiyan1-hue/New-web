@@ -167,7 +167,8 @@ service cloud.firestore {
       return data.keys().hasAll(['upiId', 'payeeName', 'qrTheme', 'qrStyle', 'autoVerifyEnabled', 'updatedAt']) &&
         data.keys().hasOnly([
           'upiId', 'payeeName', 'supportMobile', 'qrTheme', 'qrStyle',
-          'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'successTickColor', 'updatedAt'
+          'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'successTickColor',
+          'adminDemoMode', 'updatedAt'
         ]) &&
         data.upiId is string && data.upiId.size() <= 120 &&
         data.payeeName is string && data.payeeName.size() <= 80 &&
@@ -181,6 +182,7 @@ service cloud.firestore {
           data.successTickColor is string &&
           (data.successTickColor.size() == 0 || data.successTickColor.matches('^#[0-9a-fA-F]{6}$'))
         )) &&
+        (!('adminDemoMode' in data) || data.adminDemoMode is bool) &&
         data.updatedAt is timestamp;
     }
 
@@ -380,7 +382,16 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().userId == request.auth.uid &&
-        incoming().status == 'pending' &&
+        (
+          incoming().status == 'pending' ||
+          (
+            incoming().status == 'approved' &&
+            'verifyMessage' in incoming() &&
+            incoming().verifyMessage.matches('^(Auto-verified|UTR verified).*') &&
+            exists(/databases/$(database)/documents/usedUtrs/$(incoming().utr)) &&
+            get(/databases/$(database)/documents/usedUtrs/$(incoming().utr)).data.userId == request.auth.uid
+          )
+        ) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&

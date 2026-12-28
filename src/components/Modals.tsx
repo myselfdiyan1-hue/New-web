@@ -46,7 +46,7 @@ import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
 import { ImageUploadField } from './ImageUploadField';
-import { StyledQrCode } from './StyledQrCode';
+import { buildUpiPaymentUri, StyledQrCode } from './StyledQrCode';
 
 /* ================= AUTH MODAL ================= */
 
@@ -487,63 +487,52 @@ export function AuthModal({
               </button>
             </div>
           </div>
-        ) : step === 'identifier' ? (
-          <form onSubmit={handleNext}>
-            <h2 className="text-center text-2xl font-extrabold text-[#111827] dark:text-white">
+        ) : (
+          <div className="py-2 text-center">
+            <h2 className="text-2xl font-extrabold text-[#111827] dark:text-white">
               Welcome
             </h2>
-            <p className="mt-1.5 text-center text-sm text-gray-600 dark:text-gray-400">
-              Enter your email or phone number to get started.
+            <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
+              Sign in with your Google account to continue.
             </p>
 
             {onGoogleLogin && (
-              <>
-                <button
-                  type="button"
-                  disabled={googleLoading}
-                  onClick={handleGoogleClick}
-                  className="mt-5 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-sm font-bold text-[#111827] transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-[#343846] dark:bg-[#12141A] dark:text-white dark:hover:bg-[#22252E]"
+              <button
+                type="button"
+                disabled={googleLoading}
+                onClick={handleGoogleClick}
+                className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-gray-300 bg-white px-4 text-sm font-bold text-[#111827] shadow-xs transition-all hover:bg-gray-50 hover:shadow-sm active:scale-[0.99] disabled:opacity-60 dark:border-[#343846] dark:bg-[#12141A] dark:text-white dark:hover:bg-[#1E212B]"
+              >
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
                 >
-                  {googleLoading ? 'Connecting…' : 'Continue with Google'}
-                </button>
-                <div className="my-4 flex items-center gap-3 text-xs text-gray-400">
-                  <span className="h-px flex-1 bg-gray-200 dark:bg-[#272A33]" />
-                  <span>or</span>
-                  <span className="h-px flex-1 bg-gray-200 dark:bg-[#272A33]" />
-                </div>
-              </>
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+                <span>{googleLoading ? 'Connecting…' : 'Continue with Google'}</span>
+              </button>
             )}
 
-            <div className={onGoogleLogin ? '' : 'mt-6'}>
-              <label
-                htmlFor="auth-identifier"
-                className="mb-1.5 block text-sm font-semibold text-[#111827] dark:text-gray-200"
-              >
-                Phone number / Email
-              </label>
-              <input
-                id="auth-identifier"
-                type="text"
-                autoFocus
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Enter your email or phone number"
-                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-[#111827] placeholder:text-gray-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-              />
-              <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-                Please add country code if you are a user outside of India
-              </p>
-              {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
-            </div>
-
-            <button
-              type="submit"
-              className="btn-yellow mt-6 h-12 w-full cursor-pointer rounded-xl text-sm font-bold"
-            >
-              Next
-            </button>
-          </form>
-        ) : (
+            {error && <p className="mt-3 text-xs font-medium text-red-600">{error}</p>}
+          </div>
+        )}
+        {false && (
           <form onSubmit={handleComplete}>
             <h2 className="text-center text-2xl font-extrabold text-[#111827] dark:text-white">
               Complete Profile
@@ -743,6 +732,8 @@ interface CheckoutModalProps {
   onOpenAuth?: () => void;
   onClose: () => void;
   onConfirmEnroll: (courseIds: string[]) => void;
+  demoMode?: boolean;
+  onDemoDone?: () => void;
 }
 
 type CheckoutStep = 'pay' | 'success' | 'pending';
@@ -778,6 +769,8 @@ export function CheckoutModal({
   onOpenAuth,
   onClose,
   onConfirmEnroll,
+  demoMode = false,
+  onDemoDone,
 }: CheckoutModalProps) {
   const [step, setStep] = useState<CheckoutStep>('pay');
   const [secondsLeft, setSecondsLeft] = useState(600);
@@ -840,7 +833,8 @@ export function CheckoutModal({
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate) ? candidate : '';
   }, [user]);
   const canAutoPoll = Boolean(
-    payload &&
+    !demoMode &&
+      payload &&
       primaryCourse &&
       payload.finalINR > 0 &&
       upiId &&
@@ -979,6 +973,7 @@ export function CheckoutModal({
         payerNote: payerNote.trim() || undefined,
         screenshotUrl: screenshotUrl || undefined,
         verifyMessage: params.verifyMessage,
+        status: 'approved',
       });
       if (payload.couponCode) {
         void recordCouponRedemption(user.uid, payload.couponCode);
@@ -1127,6 +1122,30 @@ export function CheckoutModal({
     checkAutoPaymentRef.current = checkAutoPayment;
   }, [checkAutoPayment]);
 
+  // Admin Demo Checkout auto-verify simulation (no real payment or DB writes)
+  useEffect(() => {
+    if (!demoMode || !payload || !primaryCourse || step !== 'pay' || payload.finalINR <= 0) return;
+    const checkingTimer = window.setTimeout(() => {
+      setAutoChecking(true);
+    }, 3600);
+    const successTimer = window.setTimeout(() => {
+      const fakeUtr = `43${String(Date.now()).slice(-10)}`;
+      setAutoChecking(false);
+      setUtr(fakeUtr);
+      setOrderId(orderRef);
+      setStatusMessage(`Payment detected automatically! Order ${orderRef} unlocked.`);
+      if (recipientEmail) {
+        setEmailStatus('sent');
+        setEmailNote(`Invoice sent to ${recipientEmail}`);
+      }
+      setStep('success');
+    }, 5200);
+    return () => {
+      window.clearTimeout(checkingTimer);
+      window.clearTimeout(successTimer);
+    };
+  }, [demoMode, payload, primaryCourse, step, orderRef, recipientEmail]);
+
   // Fast 2.5-second polling + immediate check on returning from GPay/PhonePe/FamPay
   useEffect(() => {
     if (!canAutoPoll || step !== 'pay' || isExpired || mismatchAlert) return;
@@ -1269,25 +1288,33 @@ export function CheckoutModal({
 
   // Auto-check Gmail 600ms after student finishes typing/pasting a 12+ character UTR
   useEffect(() => {
-    if (!showManualUtr || !canAutoPoll || step !== 'pay') return;
+    if (demoMode || !canAutoPoll || step !== 'pay') return;
     const cleanUtr = utr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     if (cleanUtr.length < 12 || cleanUtr === lastAutoCheckedUtrRef.current) return;
     const timer = window.setTimeout(() => {
       void verifyUtrLive(cleanUtr, false);
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [utr, showManualUtr, canAutoPoll, step, verifyUtrLive]);
+  }, [demoMode, utr, canAutoPoll, step, verifyUtrLive]);
 
   const upiUri = useMemo(() => {
-    if (!payload || !primaryCourse || !upiId) return '';
-    const params = new URLSearchParams({
-      pa: upiId,
-      pn: payeeName,
-      cu: 'INR',
-      tn: orderRef || primaryCourse.title.slice(0, 32),
+    if (!payload || !primaryCourse) return '';
+    if (demoMode) {
+      return buildUpiPaymentUri({
+        upiId: 'example-demo@upi',
+        payeeName,
+        amountINR: payload.finalINR,
+        note: `DEMO ${orderRef}`,
+      });
+    }
+    if (!upiId) return '';
+    return buildUpiPaymentUri({
+      upiId,
+      payeeName,
+      amountINR: payload.finalINR,
+      note: orderRef || primaryCourse.title.slice(0, 32),
     });
-    return `upi://pay?${params.toString()}`;
-  }, [payload, primaryCourse, upiId, payeeName, orderRef]);
+  }, [demoMode, payload, primaryCourse, upiId, payeeName, orderRef]);
 
   if (!payload || !primaryCourse) return null;
 
@@ -1379,6 +1406,25 @@ export function CheckoutModal({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (demoMode) {
+      const cleaned = utr.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      const fakeUtr = cleaned.length >= 6 ? cleaned : `43${String(Date.now()).slice(-10)}`;
+      setUtrCheckState('checking');
+      setUtrCheckMessage('Verifying payment…');
+      window.setTimeout(() => {
+        setUtrCheckState('idle');
+        setUtrCheckMessage(null);
+        setUtr(fakeUtr);
+        setOrderId(orderRef);
+        setStatusMessage(`Payment verified via UTR (${fakeUtr})! Order unlocked.`);
+        if (recipientEmail) {
+          setEmailStatus('sent');
+          setEmailNote(`Invoice sent to ${recipientEmail}`);
+        }
+        setStep('success');
+      }, 850);
+      return;
+    }
     if (canAutoPoll) {
       await verifyUtrLive(utr, true);
     } else {
@@ -1621,7 +1667,10 @@ export function CheckoutModal({
                 )}
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => {
+                    if (demoMode) onDemoDone?.();
+                    onClose();
+                  }}
                   className="h-11 w-full cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-bold text-[#111827] transition-colors hover:bg-gray-50"
                 >
                   {isMulti
@@ -1773,7 +1822,7 @@ export function CheckoutModal({
               </div>
 
               {/* Inner Crisp White QR Box */}
-              {!upiId ? (
+              {!upiId && !demoMode ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
                   UPI ID is not configured yet. Please add it in{' '}
                   <strong>Admin Panel → Payments &amp; QR</strong>.
@@ -1873,7 +1922,7 @@ export function CheckoutModal({
                   </span>
                 </div>
 
-                {canAutoPoll && (
+                {(canAutoPoll || demoMode) && (
                   <div className="flex items-center justify-between gap-2 py-2">
                     <span className="text-gray-400">Verification</span>
                     <span
@@ -1891,142 +1940,125 @@ export function CheckoutModal({
                         className="h-3 w-3 animate-spin rounded-full border-2"
                         aria-hidden="true"
                       />
-                      {autoChecking ? 'Checking…' : 'Waiting for payment…'}
+                      Waiting for payment…
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* Compact Check Now Button */}
-              {canAutoPoll && (
-                <button
-                  type="button"
-                  disabled={autoChecking}
-                  onClick={() => void checkAutoPayment(true)}
-                  style={{ backgroundColor: tickColor }}
-                  className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-65"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${autoChecking ? 'animate-spin' : ''}`} />
-                  {autoChecking ? 'Checking Payment…' : 'Check Now'}
-                </button>
-              )}
-
-              {/* Subtle status hint if server/network error occurs */}
-              {autoStatusNote && /block|mismatch|unreachable|not configured|skipped|could not/i.test(autoStatusNote) && (
-                <p className="text-center text-[10px] font-medium text-amber-700">
-                  {autoStatusNote}
-                </p>
-              )}
-
-              {/* Collapsible UTR Fallback */}
-              <div className="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/70">
-                <button
-                  type="button"
-                  onClick={() => setShowManualUtr((prev) => !prev)}
-                  className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-[11px] font-semibold text-gray-600 hover:text-[#111827]"
-                >
-                  <span>
-                    {canAutoPoll
-                      ? 'Having trouble? Verify with UTR'
-                      : 'Enter 12-Digit UTR / Transaction ID'}
-                  </span>
-                  {showManualUtr ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
-                  )}
-                </button>
-
-                {showManualUtr && (
-                  <div className="space-y-2.5 border-t border-gray-100 px-3 pb-3 pt-2.5">
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        value={utr}
-                        onChange={(e) => {
-                          setUtr(e.target.value);
-                          if (utrCheckState !== 'idle') {
-                            setUtrCheckState('idle');
-                            setUtrCheckMessage(null);
-                          }
-                          if (errorMsg) setErrorMsg(null);
-                        }}
-                        placeholder="Paste 12-digit UTR (auto-verifies)"
-                        maxLength={32}
-                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 pr-9 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-gray-400 focus:outline-none"
-                      />
-                      {utrCheckState === 'checking' && (
-                        <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
-                      )}
-                    </div>
-
-                    {utrCheckMessage && (
-                      <div
-                        className={`rounded-lg px-2.5 py-1.5 text-[10px] font-medium leading-relaxed ${
-                          utrCheckState === 'checking'
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : utrCheckState === 'not_found'
-                            ? 'bg-amber-50 text-amber-900'
-                            : 'bg-red-50 text-red-800'
-                        }`}
-                      >
-                        {utrCheckMessage}
-                      </div>
-                    )}
-
+              {/* Inline UTR Input + Verify Button (replaces Check Now button) */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
                     <input
                       type="text"
-                      value={payerNote}
-                      onChange={(e) => setPayerNote(e.target.value)}
-                      placeholder="Your name / phone (optional)"
-                      maxLength={120}
-                      className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] text-[#111827] focus:border-gray-400 focus:outline-none"
+                      value={utr}
+                      onChange={(e) => {
+                        setUtr(e.target.value);
+                        if (utrCheckState !== 'idle') {
+                          setUtrCheckState('idle');
+                          setUtrCheckMessage(null);
+                        }
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder="Enter 12-digit UTR / Ref ID"
+                      maxLength={32}
+                      className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 pr-8 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:outline-none"
                     />
+                    {utrCheckState === 'checking' && (
+                      <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={utrCheckState === 'checking' || submittingPending}
+                    style={{ backgroundColor: tickColor }}
+                    className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-60"
+                  >
+                    {utrCheckState === 'checking' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Checking
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5" />
+                        Verify
+                      </>
+                    )}
+                  </button>
+                </div>
 
-                    <ImageUploadField
-                      label="Screenshot (optional)"
-                      value={screenshotUrl}
-                      onChange={setScreenshotUrl}
-                      aspect="video"
-                      maxWidth={680}
-                      maxHeight={680}
-                      maxBytes={110_000}
-                      helperText="Optional for manual check"
-                    />
+                {utrCheckMessage && (
+                  <div
+                    className={`rounded-lg px-2.5 py-1.5 text-[10px] font-medium leading-relaxed ${
+                      utrCheckState === 'checking'
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : utrCheckState === 'not_found'
+                        ? 'bg-amber-50 text-amber-900'
+                        : 'bg-red-50 text-red-800'
+                    }`}
+                  >
+                    {utrCheckMessage}
+                  </div>
+                )}
 
+                {!demoMode && canAutoPoll && (utrCheckState === 'not_found' || utrCheckState === 'error') && (
+                  <button
+                    type="button"
+                    disabled={submittingPending}
+                    onClick={() => void handleSaveAsPending()}
+                    className="flex h-8 w-full cursor-pointer items-center justify-center rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+                  >
+                    {submittingPending ? 'Saving…' : 'Still not found? Save as Pending for Admin'}
+                  </button>
+                )}
+
+                {/* Subtle status hint if server/network error occurs */}
+                {autoStatusNote && /block|mismatch|unreachable|not configured|skipped|could not/i.test(autoStatusNote) && (
+                  <p className="text-center text-[10px] font-medium text-amber-700">
+                    {autoStatusNote}
+                  </p>
+                )}
+
+                {/* Tiny optional note/screenshot toggle (hidden in demo mode for ultra-clean video) */}
+                {!demoMode && (
+                  <div className="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50">
                     <button
-                      type="submit"
-                      disabled={utrCheckState === 'checking' || submittingPending}
-                      className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#111827] text-[11px] font-bold text-white hover:bg-black disabled:opacity-60"
+                      type="button"
+                      onClick={() => setShowManualUtr((prev) => !prev)}
+                      className="flex w-full cursor-pointer items-center justify-between px-3 py-1.5 text-left text-[10px] font-semibold text-gray-500 hover:text-[#111827]"
                     >
-                      {utrCheckState === 'checking' ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Checking UTR…
-                        </>
-                      ) : utrCheckState === 'not_found' || utrCheckState === 'error' ? (
-                        <>
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          Retry UTR Check
-                        </>
+                      <span>Add payer name or screenshot (optional)</span>
+                      {showManualUtr ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
                       ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          {canAutoPoll ? 'Verify UTR' : 'Submit for Approval'}
-                        </>
+                        <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
                       )}
                     </button>
 
-                    {canAutoPoll && (utrCheckState === 'not_found' || utrCheckState === 'error') && (
-                      <button
-                        type="button"
-                        disabled={submittingPending}
-                        onClick={() => void handleSaveAsPending()}
-                        className="flex h-8 w-full cursor-pointer items-center justify-center rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-60"
-                      >
-                        {submittingPending ? 'Saving…' : 'Save as Pending for Admin'}
-                      </button>
+                    {showManualUtr && (
+                      <div className="space-y-2 border-t border-gray-100 px-3 pb-2.5 pt-2">
+                        <input
+                          type="text"
+                          value={payerNote}
+                          onChange={(e) => setPayerNote(e.target.value)}
+                          placeholder="Your name / phone (optional)"
+                          maxLength={120}
+                          className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] text-[#111827] focus:border-gray-400 focus:outline-none"
+                        />
+
+                        <ImageUploadField
+                          label="Screenshot (optional)"
+                          value={screenshotUrl}
+                          onChange={setScreenshotUrl}
+                          aspect="video"
+                          maxWidth={680}
+                          maxHeight={680}
+                          maxBytes={110_000}
+                          helperText="Optional for manual check"
+                        />
+                      </div>
                     )}
                   </div>
                 )}

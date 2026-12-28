@@ -16,7 +16,7 @@ import {
 import type { CourseItem, PaymentSettings, SiteSettings } from '../types';
 import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
-import { StyledQrCode } from './StyledQrCode';
+import { buildUpiPaymentUri, StyledQrCode } from './StyledQrCode';
 
 interface PaymentDemoModalProps {
   course: CourseItem | null;
@@ -152,9 +152,12 @@ export function PaymentDemoModal({
 
   // Use a non-payable sample URI so even if a viewer scans the video frame, no real debit occurs
   const demoQrUri = useMemo(() => {
-    return `upi://pay?pa=example-demo@upi&pn=${encodeURIComponent(
-      payeeName
-    )}&am=${finalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`DEMO ${orderRef}`)}`;
+    return buildUpiPaymentUri({
+      upiId: 'example-demo@upi',
+      payeeName,
+      amountINR: finalAmount,
+      note: `DEMO ${orderRef}`,
+    });
   }, [payeeName, finalAmount, orderRef]);
 
   if (!course) return null;
@@ -481,72 +484,44 @@ export function PaymentDemoModal({
                         className="h-3 w-3 animate-spin rounded-full border-2"
                         aria-hidden="true"
                       />
-                      {checking ? 'Checking…' : 'Waiting for payment…'}
+                      Waiting for payment…
                     </span>
                   </div>
                 </div>
 
-                {/* Compact Check Now Button */}
-                <button
-                  type="button"
-                  disabled={checking}
-                  onClick={handleManualCheckNow}
-                  style={{ backgroundColor: tickColor }}
-                  className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-65"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
-                  {checking ? 'Checking Payment…' : 'Check Now'}
-                </button>
-
-                {/* Collapsible UTR Option (Matches live page) */}
-                <div className="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/70">
+                {/* Inline UTR Input + Verify Button (matches live CheckoutModal) */}
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      type="text"
+                      value={utrInput}
+                      onChange={(e) => setUtrInput(e.target.value)}
+                      placeholder="Enter 12-digit UTR / Ref ID"
+                      maxLength={32}
+                      className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 pr-8 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:outline-none"
+                    />
+                    {utrChecking && (
+                      <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
+                    )}
+                  </div>
                   <button
-                    type="button"
-                    onClick={() => setShowManualUtr((prev) => !prev)}
-                    className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-[11px] font-semibold text-gray-600 hover:text-[#111827]"
+                    type="submit"
+                    disabled={utrChecking || checking}
+                    style={{ backgroundColor: tickColor }}
+                    className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-60"
                   >
-                    <span>Having trouble? Verify with UTR</span>
-                    {showManualUtr ? (
-                      <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
+                    {utrChecking ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Checking
+                      </>
                     ) : (
-                      <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
+                      <>
+                        <Lock className="h-3.5 w-3.5" />
+                        Verify
+                      </>
                     )}
                   </button>
-
-                  {showManualUtr && (
-                    <div className="space-y-2.5 border-t border-gray-100 px-3 pb-3 pt-2.5">
-                      <div className="relative">
-                        <input
-                          type="text"
-                          value={utrInput}
-                          onChange={(e) => setUtrInput(e.target.value)}
-                          placeholder="Paste 12-digit UTR (auto-verifies)"
-                          maxLength={32}
-                          className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 pr-9 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal focus:border-gray-400 focus:outline-none"
-                        />
-                        {utrChecking && (
-                          <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
-                        )}
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={utrChecking}
-                        className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#111827] text-[11px] font-bold text-white hover:bg-black disabled:opacity-60"
-                      >
-                        {utrChecking ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Checking UTR…
-                          </>
-                        ) : (
-                          <>
-                            <Lock className="h-3.5 w-3.5" />
-                            Verify UTR
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Minimal Footer */}
