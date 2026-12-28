@@ -221,6 +221,7 @@ export interface PaymentOrder {
   verifyMessage?: string;
   createdAtLabel: string;
   updatedAtLabel?: string;
+  createdAtMs?: number;
 }
 
 export interface UserProfile {

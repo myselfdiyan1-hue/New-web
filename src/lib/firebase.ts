@@ -897,6 +897,18 @@ export async function saveAdminPaymentSecrets(secrets: AdminPaymentSecrets): Pro
 function mapOrderDoc(id: string, data: Record<string, unknown>): PaymentOrder {
   const status: OrderStatus =
     data.status === 'approved' || data.status === 'rejected' ? data.status : 'pending';
+  let createdAtMs: number | undefined;
+  const rawCreated = data.createdAt as { toMillis?: () => number; seconds?: number } | undefined;
+  if (rawCreated && typeof rawCreated.toMillis === 'function') {
+    createdAtMs = rawCreated.toMillis();
+  } else if (rawCreated && typeof rawCreated.seconds === 'number') {
+    createdAtMs = rawCreated.seconds * 1000;
+  } else {
+    const idMatch = /^ord-(\d{12,14})/.exec(id);
+    if (idMatch) {
+      createdAtMs = Number(idMatch[1]);
+    }
+  }
   return {
     id,
     orderRef: data.orderRef ? String(data.orderRef) : undefined,
@@ -921,6 +933,7 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): PaymentOrder {
     verifyMessage: data.verifyMessage ? String(data.verifyMessage) : undefined,
     createdAtLabel: String(data.createdAtLabel || 'Recently'),
     updatedAtLabel: data.updatedAtLabel ? String(data.updatedAtLabel) : undefined,
+    createdAtMs,
   };
 }
 
@@ -1009,7 +1022,7 @@ export async function claimUsedUtr(input: {
 export async function fetchAllOrdersAdmin(): Promise<PaymentOrder[]> {
   const path = 'orders';
   try {
-    const snap = await getDocs(query(collection(db, path), limit(100)));
+    const snap = await getDocs(query(collection(db, path), limit(250)));
     return snap.docs
       .map((d) => mapOrderDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => b.id.localeCompare(a.id));

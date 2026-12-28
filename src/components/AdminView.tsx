@@ -96,6 +96,7 @@ import type {
   ThumbnailVariant,
   UserProfile,
 } from '../types';
+import { AdminReportsTab } from './AdminReportsTab';
 import { BrandLogo } from './BrandLogo';
 import { ImageUploadField } from './ImageUploadField';
 import { PaymentDemoModal } from './PaymentDemoModal';
@@ -147,6 +148,7 @@ type AdminTab =
   | 'tabs'
   | 'payments'
   | 'orders'
+  | 'reports'
   | 'users'
   | 'coupons'
   | 'reviews'
@@ -1160,6 +1162,7 @@ export function AdminView({
                 { id: 'tabs', label: 'Home Tabs' },
                 { id: 'payments', label: 'Payments & QR' },
                 { id: 'orders', label: pendingOrdersCount > 0 ? `Orders (${pendingOrdersCount})` : 'Orders' },
+                { id: 'reports', label: 'Reports' },
                 { id: 'users', label: 'Users' },
                 { id: 'coupons', label: 'Coupons' },
                 { id: 'reviews', label: 'Reviews' },
@@ -2510,6 +2513,15 @@ export function AdminView({
               {savingSettings ? 'Saving…' : 'Save Site Settings'}
             </button>
           </form>
+        )}
+        {/* REPORTS TAB */}
+        {tab === 'reports' && (
+          <AdminReportsTab
+            orders={orders}
+            siteName={settings.siteName || 'GYAN BINDU'}
+            loading={loading}
+            onNotify={onNotify}
+          />
         )}
         {/* PAYMENT DEMO STUDIO TAB (For YouTube Tutorial Screen Recording) */}
         {tab === 'demo' && (
