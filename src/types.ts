@@ -25,15 +25,6 @@ export type CategoryIconName =
   | 'clipboard'
   | 'headphones';
 
-export interface TabSubSection {
-  id: string;
-  label: string;
-  badgeTop?: string;
-  badgeBottom?: string;
-  icon?: CategoryIconName;
-  imageUrl?: string;
-}
-
 export interface BrowseCategory {
   id: string;
   label: string;
@@ -42,7 +33,6 @@ export interface BrowseCategory {
   description: string;
   imageUrl?: string;
   order?: number;
-  subSections?: TabSubSection[];
 }
 
 export interface CourseModule {
@@ -76,7 +66,6 @@ export interface CourseItem {
   fullDescription: string[];
   category: string;
   categoryLabel: string;
-  subSectionId?: string;
   priceINR: number;
   originalPriceINR?: number;
   isNew?: boolean;
@@ -183,13 +172,8 @@ export interface FlashSaleSettings {
   enabled: boolean;
   title: string;
   subtitle?: string;
-  badgeText?: string;
-  couponCode?: string;
-  targetTabId?: string;
   examName?: string;
   examDateIso?: string;
-  saleEndsAtIso?: string;
-  ctaLabel?: string;
 }
 
 export interface OrderBumpSettings {
@@ -218,6 +202,18 @@ export interface SiteSettings {
 
 export type QrTheme = 'amber' | 'obsidian' | 'emerald' | 'indigo' | 'crimson' | 'sunset';
 export type QrStyle = 'squares' | 'rounded' | 'dots';
+export type PaymentThemeId = 'classic' | 'natural' | 'universal' | 'cosmic';
+
+export interface PaymentThemeRule {
+  enabled: boolean;
+  minAmountINR: number;
+}
+
+export interface PaymentThemesConfig {
+  natural: PaymentThemeRule;
+  universal: PaymentThemeRule;
+  cosmic: PaymentThemeRule;
+}
 
 export interface PaymentSettings {
   upiId: string;
@@ -230,6 +226,7 @@ export interface PaymentSettings {
   verifyEndpointUrl: string;
   successTickColor?: string;
   adminDemoMode?: boolean;
+  paymentThemes?: PaymentThemesConfig;
 }
 
 export interface AdminPaymentSecrets {

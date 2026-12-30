@@ -59,7 +59,7 @@ service cloud.firestore {
 
     function isValidHomeTab(data) {
       return data.keys().hasAll(['label', 'drawerLabel', 'icon', 'order', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'subSections', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'createdAt', 'updatedAt']) &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
         data.drawerLabel is string && data.drawerLabel.size() >= 1 && data.drawerLabel.size() <= 60 &&
         data.icon is string && data.icon in [
@@ -68,7 +68,6 @@ service cloud.firestore {
         (!('imageUrl' in data) || isSafeImageUrl(data.imageUrl, 140000)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
         data.order is number && data.order >= -100 && data.order <= 1000 &&
-        (!('subSections' in data) || (data.subSections is list && data.subSections.size() <= 24)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -79,7 +78,7 @@ service cloud.firestore {
           'priceINR', 'thumbnailType', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel', 'subSectionId',
+          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
           'priceINR', 'originalPriceINR', 'isNew', 'featured', 'isBundle', 'bundleCourseIds',
           'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',
@@ -91,7 +90,6 @@ service cloud.firestore {
         data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
         data.category.matches('^[a-z0-9_\\-]+$') &&
         data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 60 &&
-        (!('subSectionId' in data) || (data.subSectionId is string && data.subSectionId.size() <= 60)) &&
         data.priceINR is number && data.priceINR >= 0 && data.priceINR <= 100000 &&
         (!('originalPriceINR' in data) || (data.originalPriceINR is number && data.originalPriceINR >= 0 && data.originalPriceINR <= 100000)) &&
         data.thumbnailType is string && data.thumbnailType.size() >= 1 && data.thumbnailType.size() <= 40 &&
@@ -152,19 +150,13 @@ service cloud.firestore {
     function isValidFlashSale(fs) {
       return fs is map &&
         fs.keys().hasOnly([
-          'enabled', 'title', 'subtitle', 'badgeText', 'couponCode',
-          'targetTabId', 'examName', 'examDateIso', 'saleEndsAtIso', 'ctaLabel'
+          'enabled', 'title', 'subtitle', 'examName', 'examDateIso'
         ]) &&
         (!('enabled' in fs) || fs.enabled is bool) &&
         (!('title' in fs) || (fs.title is string && fs.title.size() <= 100)) &&
         (!('subtitle' in fs) || (fs.subtitle is string && fs.subtitle.size() <= 180)) &&
-        (!('badgeText' in fs) || (fs.badgeText is string && fs.badgeText.size() <= 32)) &&
-        (!('couponCode' in fs) || (fs.couponCode is string && fs.couponCode.size() <= 24)) &&
-        (!('targetTabId' in fs) || (fs.targetTabId is string && fs.targetTabId.size() <= 60)) &&
         (!('examName' in fs) || (fs.examName is string && fs.examName.size() <= 60)) &&
-        (!('examDateIso' in fs) || (fs.examDateIso is string && fs.examDateIso.size() <= 40)) &&
-        (!('saleEndsAtIso' in fs) || (fs.saleEndsAtIso is string && fs.saleEndsAtIso.size() <= 40)) &&
-        (!('ctaLabel' in fs) || (fs.ctaLabel is string && fs.ctaLabel.size() <= 40));
+        (!('examDateIso' in fs) || (fs.examDateIso is string && fs.examDateIso.size() <= 40));
     }
 
     function isValidOrderBump(ob) {
@@ -201,12 +193,27 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPaymentThemeRule(rule) {
+      return rule is map &&
+        rule.keys().hasOnly(['enabled', 'minAmountINR']) &&
+        (!('enabled' in rule) || rule.enabled is bool) &&
+        (!('minAmountINR' in rule) || (rule.minAmountINR is number && rule.minAmountINR >= 0 && rule.minAmountINR <= 100000));
+    }
+
+    function isValidPaymentThemes(pt) {
+      return pt is map &&
+        pt.keys().hasOnly(['natural', 'universal', 'cosmic']) &&
+        (!('natural' in pt) || isValidPaymentThemeRule(pt.natural)) &&
+        (!('universal' in pt) || isValidPaymentThemeRule(pt.universal)) &&
+        (!('cosmic' in pt) || isValidPaymentThemeRule(pt.cosmic));
+    }
+
     function isValidPaymentSettings(data) {
       return data.keys().hasAll(['upiId', 'payeeName', 'qrTheme', 'qrStyle', 'autoVerifyEnabled', 'updatedAt']) &&
         data.keys().hasOnly([
           'upiId', 'payeeName', 'supportMobile', 'qrTheme', 'qrStyle',
           'qrLogoUrl', 'autoVerifyEnabled', 'verifyEndpointUrl', 'successTickColor',
-          'adminDemoMode', 'updatedAt'
+          'adminDemoMode', 'paymentThemes', 'updatedAt'
         ]) &&
         data.upiId is string && data.upiId.size() <= 120 &&
         data.payeeName is string && data.payeeName.size() <= 80 &&
@@ -221,6 +228,7 @@ service cloud.firestore {
           (data.successTickColor.size() == 0 || data.successTickColor.matches('^#[0-9a-fA-F]{6}$'))
         )) &&
         (!('adminDemoMode' in data) || data.adminDemoMode is bool) &&
+        (!('paymentThemes' in data) || isValidPaymentThemes(data.paymentThemes)) &&
         data.updatedAt is timestamp;
     }
 
@@ -323,7 +331,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'subSections', 'updatedAt'
+          'label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(tabId);
     }
@@ -339,7 +347,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel', 'subSectionId',
+          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
           'priceINR', 'originalPriceINR', 'isNew', 'featured', 'isBundle', 'bundleCourseIds',
           'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',

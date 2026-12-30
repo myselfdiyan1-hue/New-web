@@ -14,7 +14,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  Flame,
   Globe,
   GraduationCap,
   Headphones,
@@ -93,10 +92,11 @@ import type {
   OrderStatus,
   PaymentOrder,
   PaymentSettings,
+  PaymentThemeId,
+  PaymentThemesConfig,
   QrStyle,
   QrTheme,
   SiteSettings,
-  TabSubSection,
   Testimonial,
   ThumbnailVariant,
   UserProfile,
@@ -114,6 +114,12 @@ import {
 import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
 import { parseGoogleDriveLinks } from '../utils/googleDrive';
+import {
+  DEFAULT_PAYMENT_THEMES,
+  getThemePriceRangeLabel,
+  normalizePaymentThemes,
+  PAYMENT_THEME_LIST,
+} from '../utils/paymentThemes';
 
 interface AdminViewProps {
   firebaseUser: User | null;
@@ -260,7 +266,55 @@ export function AdminView({
   const [demoShowEmailLine, setDemoShowEmailLine] = useState(true);
   const [demoEmail, setDemoEmail] = useState('student@gmail.com');
   const [demoActiveCourse, setDemoActiveCourse] = useState<CourseItem | null>(null);
+  const [demoInitialTheme, setDemoInitialTheme] = useState<PaymentThemeId | 'auto'>('auto');
+  const [demoInitialStep, setDemoInitialStep] = useState<'pay' | 'success' | 'invoice'>('pay');
   const [togglingAdminDemo, setTogglingAdminDemo] = useState(false);
+
+  const openThemeDemo = (themeId: PaymentThemeId | 'auto', step: 'pay' | 'success' | 'invoice') => {
+    const sampleFallback: CourseItem = {
+      id: 'demo-sample-pdf',
+      title: 'Class 12 Bengali Sample Paper Pack',
+      shortDesc: 'Sample preview item for theme demonstration.',
+      fullDescription: [],
+      category: 'sample-paper',
+      categoryLabel: 'Sample Paper',
+      priceINR:
+        themeId === 'cosmic'
+          ? Math.max(150, normalizePaymentThemes(paymentSettings.paymentThemes).cosmic.minAmountINR)
+          : themeId === 'universal'
+          ? Math.max(50, normalizePaymentThemes(paymentSettings.paymentThemes).universal.minAmountINR)
+          : themeId === 'natural'
+          ? Math.max(15, normalizePaymentThemes(paymentSettings.paymentThemes).natural.minAmountINR)
+          : 15,
+      teacher: settings.siteName || 'Gyan Bindu',
+      validity: 'Lifetime',
+      mode: 'PDF Download',
+      thumbnailType: 'class10-full',
+      pdfUrl: 'https://example.com/demo.pdf',
+      modules: [],
+    };
+    const chosen = courses.find((c) => c.id === demoCourseId) || courses[0] || sampleFallback;
+    setDemoInitialTheme(themeId);
+    setDemoInitialStep(step);
+    setDemoActiveCourse(chosen);
+  };
+
+  const updateThemeRule = (
+    themeKey: keyof PaymentThemesConfig,
+    patch: Partial<{ enabled: boolean; minAmountINR: number }>
+  ) => {
+    const current = normalizePaymentThemes(paymentSettings.paymentThemes);
+    setPaymentSettings({
+      ...paymentSettings,
+      paymentThemes: {
+        ...current,
+        [themeKey]: {
+          ...current[themeKey],
+          ...patch,
+        },
+      },
+    });
+  };
 
   // Email verification refresh state
   const [verifying, setVerifying] = useState(false);
@@ -461,6 +515,7 @@ export function AdminView({
       thumbnailBadge: '',
       thumbnailEyebrow: '',
       pdfUrl: '',
+      previewPdfUrl: '',
       modules: [],
     };
     setDescText('');
@@ -1720,6 +1775,125 @@ export function AdminView({
                   </div>
                 </div>
 
+                {/* Price-Tiered Full Payment Page & Invoice Themes */}
+                <div className="space-y-3 border-t border-amber-100 pt-4 dark:border-[#2C2A22]">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#111827] dark:text-white">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                      Payment &amp; Invoice Themes (By Order Price)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                      Turn themes ON/OFF and set the minimum order price (₹). The highest matching enabled theme automatically styles both the Payment Page and the Invoice.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {PAYMENT_THEME_LIST.map((theme) => {
+                      const themesCfg = normalizePaymentThemes(paymentSettings.paymentThemes);
+                      const isConfig = theme.configurable;
+                      const rule = isConfig
+                        ? themesCfg[theme.id as keyof PaymentThemesConfig]
+                        : DEFAULT_PAYMENT_THEMES.natural;
+                      const enabled = isConfig ? rule.enabled : true;
+
+                      return (
+                        <div
+                          key={theme.id}
+                          className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 transition-colors ${
+                            enabled
+                              ? 'border-amber-200/80 bg-amber-50/30 dark:border-[#343025] dark:bg-[#14151B]'
+                              : 'border-gray-200 bg-gray-50/70 opacity-75 dark:border-[#262934] dark:bg-[#111217]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                style={{ background: theme.swatchBg }}
+                                className="h-9 w-9 shrink-0 rounded-xl border border-black/10 shadow-xs"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-extrabold text-[#111827] dark:text-white">
+                                  {theme.name}
+                                </p>
+                                <p className="truncate text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                                  {theme.subtitle} · {getThemePriceRangeLabel(theme.id, paymentSettings.paymentThemes)}
+                                </p>
+                              </div>
+                            </div>
+
+                            {isConfig ? (
+                              <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10px] font-bold text-[#111827] dark:text-gray-200">
+                                <input
+                                  type="checkbox"
+                                  checked={enabled}
+                                  onChange={(e) =>
+                                    updateThemeRule(theme.id as keyof PaymentThemesConfig, {
+                                      enabled: e.target.checked,
+                                    })
+                                  }
+                                  className="h-4 w-4 accent-amber-500"
+                                />
+                                {enabled ? 'ON' : 'OFF'}
+                              </label>
+                            ) : (
+                              <span className="shrink-0 rounded-md bg-gray-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-600 dark:bg-[#232630] dark:text-gray-300">
+                                Always
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">
+                            {theme.description}
+                          </p>
+
+                          {isConfig && (
+                            <div className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-white px-2.5 py-1.5 dark:border-[#2C2F3A] dark:bg-[#0F1116]">
+                              <span className="text-[10px] font-semibold text-gray-600 dark:text-gray-300">
+                                Min Order ₹
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100000}
+                                step={1}
+                                value={rule.minAmountINR}
+                                onChange={(e) =>
+                                  updateThemeRule(theme.id as keyof PaymentThemesConfig, {
+                                    minAmountINR: Math.max(
+                                      0,
+                                      Math.min(100000, Math.round(Number(e.target.value) || 0))
+                                    ),
+                                  })
+                                }
+                                className="w-20 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-right font-mono text-xs font-bold text-[#111827] dark:border-[#343846] dark:bg-[#171922] dark:text-white"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => openThemeDemo(theme.id, 'pay')}
+                              className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-amber-900 hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#1B1914] dark:text-amber-200"
+                            >
+                              <Eye className="h-3 w-3" />
+                              Demo Page
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openThemeDemo(theme.id, 'invoice')}
+                              className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white text-[10px] font-bold text-[#111827] hover:bg-gray-50 dark:border-[#343846] dark:bg-[#171922] dark:text-gray-200"
+                            >
+                              <FileText className="h-3 w-3" />
+                              Demo Invoice
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={savingPayment}
@@ -2526,7 +2700,7 @@ export function AdminView({
               )}
             </div>
 
-            {/* Exam Countdown & Flash Sale Banner Settings */}
+            {/* Exam Countdown Timer Settings */}
             <div className="space-y-4 rounded-2xl border border-amber-300/80 bg-gradient-to-br from-[#1C212B]/5 via-amber-50/50 to-white p-4 dark:border-amber-500/30 dark:from-[#1C212B]/70 dark:via-[#181A20] dark:to-[#151821]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2535,10 +2709,10 @@ export function AdminView({
                   </span>
                   <div>
                     <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
-                      Exam Countdown &amp; Flash Sale Banner
+                      Exam Countdown Timer
                     </h3>
                     <p className="text-[11px] text-gray-600 dark:text-gray-400">
-                      Live timer banner on Homepage. Stays hidden until enabled.
+                      Live exam countdown timer on Homepage. Stays hidden until enabled.
                     </p>
                   </div>
                 </div>
@@ -2566,25 +2740,6 @@ export function AdminView({
                 <div className="space-y-3 pt-1">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                        <Flame className="h-3 w-3 text-amber-500" />
-                        Top Badge (optional)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={32}
-                        value={settings.flashSale?.badgeText || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            flashSale: { ...settings.flashSale!, badgeText: e.target.value },
-                          })
-                        }
-                        placeholder="e.g. FLASH SALE"
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                      />
-                    </div>
-                    <div>
                       <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
                         Exam Name (optional)
                       </label>
@@ -2602,47 +2757,6 @@ export function AdminView({
                         className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                      Banner Headline
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={100}
-                      value={settings.flashSale?.title || ''}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          flashSale: { ...settings.flashSale!, title: e.target.value },
-                        })
-                      }
-                      placeholder="e.g. HS 2027 Sample Papers — Flat ₹15 Special!"
-                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                      Subtitle (optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={180}
-                      value={settings.flashSale?.subtitle || ''}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          flashSale: { ...settings.flashSale!, subtitle: e.target.value },
-                        })
-                      }
-                      placeholder="e.g. Download chapter-wise solved sets before offer ends."
-                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
                         Exam Date &amp; Time (countdown)
@@ -2662,89 +2776,44 @@ export function AdminView({
                         className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                        Offer Ends Date &amp; Time (optional)
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={isoToDatetimeLocal(settings.flashSale?.saleEndsAtIso)}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            flashSale: {
-                              ...settings.flashSale!,
-                              saleEndsAtIso: datetimeLocalToIso(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                      />
-                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                        Coupon Code (optional)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={24}
-                        value={settings.flashSale?.couponCode || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            flashSale: {
-                              ...settings.flashSale!,
-                              couponCode: e.target.value.toUpperCase(),
-                            },
-                          })
-                        }
-                        placeholder="e.g. EXAM20"
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs uppercase text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                        Open Tab on Click
-                      </label>
-                      <select
-                        value={settings.flashSale?.targetTabId || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            flashSale: { ...settings.flashSale!, targetTabId: e.target.value },
-                          })
-                        }
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                      >
-                        <option value="">None (no button)</option>
-                        {categoryChoices.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                        Button Label
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={settings.flashSale?.ctaLabel || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            flashSale: { ...settings.flashSale!, ctaLabel: e.target.value },
-                          })
-                        }
-                        placeholder="e.g. View Papers"
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                      />
-                    </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Timer Title
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={settings.flashSale?.title || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          flashSale: { ...settings.flashSale!, title: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. HS 2027 Exam Countdown"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Subtitle (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={180}
+                      value={settings.flashSale?.subtitle || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          flashSale: { ...settings.flashSale!, subtitle: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. Stay focused and revise daily before your exam."
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
                   </div>
                 </div>
               )}
@@ -3101,21 +3170,30 @@ export function AdminView({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={courses.length === 0}
-              onClick={() => {
-                const chosen =
-                  courses.find((c) => c.id === demoCourseId) || courses[0] || null;
-                if (!chosen) return;
-                setDemoCourseId(chosen.id);
-                setDemoActiveCourse(chosen);
-              }}
-              className="btn-yellow flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold disabled:opacity-50 sm:w-auto"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              Start Payment Demo
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openThemeDemo('auto', 'pay')}
+                className="btn-yellow flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Start Payment Demo
+              </button>
+              {PAYMENT_THEME_LIST.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => openThemeDemo(t.id, 'pay')}
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-amber-50 dark:border-[#343025] dark:bg-[#17181D] dark:text-gray-200"
+                >
+                  <span
+                    style={{ background: t.swatchBg }}
+                    className="h-3.5 w-3.5 rounded-full border border-black/15"
+                  />
+                  {t.name}
+                </button>
+              ))}
+            </div>
 
             <p className="text-[11px] text-gray-400 dark:text-gray-500">
               Tip: Uses a non-payable sample QR code so viewers cannot accidentally send money from your video frame. Your configured tick color and brand logo match the real checkout page.
@@ -3235,58 +3313,24 @@ export function AdminView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {(() => {
-                  const selectedTab = homeTabs.find((t) => t.id === editingCourse.category);
-                  const tabSubSections = (selectedTab?.subSections || []).filter(
-                    (s) => s.id && s.label
-                  );
-                  if (tabSubSections.length === 0) return null;
-                  return (
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        Sub-Section / Folder Tile
-                      </label>
-                      <select
-                        value={editingCourse.subSectionId || ''}
-                        onChange={(e) =>
-                          setEditingCourse({
-                            ...editingCourse,
-                            subSectionId: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2.5 text-sm text-[#111827] dark:border-amber-500/40 dark:bg-[#1B1914] dark:text-white"
-                      >
-                        <option value="">None (show in All only)</option>
-                        {tabSubSections.map((sub) => (
-                          <option key={sub.id} value={sub.id}>
-                            {sub.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  );
-                })()}
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    Original Price / MRP (optional, shows strikethrough)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editingCourse.originalPriceINR ?? ''}
-                    onChange={(e) =>
-                      setEditingCourse({
-                        ...editingCourse,
-                        originalPriceINR:
-                          e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
-                      })
-                    }
-                    placeholder="e.g. 90"
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Original Price / MRP (optional, shows strikethrough)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editingCourse.originalPriceINR ?? ''}
+                  onChange={(e) =>
+                    setEditingCourse({
+                      ...editingCourse,
+                      originalPriceINR:
+                        e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                    })
+                  }
+                  placeholder="e.g. 90"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -3378,11 +3422,11 @@ export function AdminView({
                   onChange={(e) =>
                     setEditingCourse({ ...editingCourse, previewPdfUrl: e.target.value })
                   }
-                  placeholder="https://drive.google.com/file/d/SAMPLE_PREVIEW_ID/view"
+                  placeholder="https://drive.google.com/file/d/SAMPLE_PREVIEW_ID/view?usp=sharing"
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                 />
                 <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-                  Optional — if added, students see a &ldquo;Free Preview&rdquo; button to read sample pages before buying.
+                  If added, students see a &ldquo;Preview&rdquo; button to read sample pages before buying.
                 </p>
               </div>
 
@@ -3680,160 +3724,6 @@ export function AdminView({
                   placeholder="Shown inside this section"
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                 />
-              </div>
-
-              {/* Sub-Sections (4-column Square Class/Folder Tiles) */}
-              <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5 dark:border-amber-500/30 dark:bg-[#1B1914]">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-extrabold text-[#111827] dark:text-white">
-                      Sub-Sections (Square Tiles)
-                    </h3>
-                    <p className="text-[10.5px] text-gray-500 dark:text-gray-400">
-                      Hidden unless you add tiles here (e.g. Class 11, Class 12 Sem 4).
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={(editingTab.subSections?.length || 0) >= 24}
-                    onClick={() => {
-                      const list = editingTab.subSections || [];
-                      const nextItem: TabSubSection = {
-                        id: `sub-${Date.now()}`,
-                        label: '',
-                        badgeTop: '',
-                        badgeBottom: '',
-                        icon: 'book',
-                        imageUrl: '',
-                      };
-                      setEditingTab({
-                        ...editingTab,
-                        subSections: [...list, nextItem],
-                      });
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-600 disabled:opacity-50"
-                  >
-                    <Plus className="h-3 w-3" />
-                    Add Tile
-                  </button>
-                </div>
-
-                {(editingTab.subSections || []).length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-amber-300/70 bg-white/70 px-3 py-3 text-center text-[11px] text-gray-500 dark:border-amber-500/25 dark:bg-[#12141A]/70 dark:text-gray-400">
-                    No square tiles added — this tab will show all items directly.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {(editingTab.subSections || []).map((sub, sIdx) => {
-                      const updateSub = (patch: Partial<TabSubSection>) => {
-                        const next = [...(editingTab.subSections || [])];
-                        next[sIdx] = { ...next[sIdx], ...patch };
-                        setEditingTab({ ...editingTab, subSections: next });
-                      };
-                      const moveSub = (dir: -1 | 1) => {
-                        const next = [...(editingTab.subSections || [])];
-                        const target = sIdx + dir;
-                        if (target < 0 || target >= next.length) return;
-                        [next[sIdx], next[target]] = [next[target], next[sIdx]];
-                        setEditingTab({ ...editingTab, subSections: next });
-                      };
-                      const removeSub = () => {
-                        setEditingTab({
-                          ...editingTab,
-                          subSections: (editingTab.subSections || []).filter((_, i) => i !== sIdx),
-                        });
-                      };
-                      return (
-                        <div
-                          key={sub.id || sIdx}
-                          className="space-y-2 rounded-xl border border-amber-200/70 bg-white p-2.5 dark:border-[#2C2A22] dark:bg-[#12141A]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                              Tile #{sIdx + 1}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => moveSub(-1)}
-                                disabled={sIdx === 0}
-                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-gray-200 text-gray-500 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
-                              >
-                                <ArrowUp className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveSub(1)}
-                                disabled={sIdx === (editingTab.subSections?.length || 0) - 1}
-                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-gray-200 text-gray-500 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
-                              >
-                                <ArrowDown className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={removeSub}
-                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-400"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <input
-                            type="text"
-                            maxLength={40}
-                            value={sub.label}
-                            onChange={(e) => updateSub({ label: e.target.value })}
-                            placeholder="Label below tile (e.g. Class 12 Sem4)"
-                            className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
-                          />
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <input
-                              type="text"
-                              maxLength={12}
-                              value={sub.badgeTop || ''}
-                              onChange={(e) => updateSub({ badgeTop: e.target.value })}
-                              placeholder="Top text (e.g. HS / 11)"
-                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
-                            />
-                            <input
-                              type="text"
-                              maxLength={16}
-                              value={sub.badgeBottom || ''}
-                              onChange={(e) => updateSub({ badgeBottom: e.target.value })}
-                              placeholder="Bottom (e.g. Sem 4)"
-                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={sub.icon || 'book'}
-                              onChange={(e) =>
-                                updateSub({ icon: e.target.value as CategoryIconName })
-                              }
-                              className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
-                            >
-                              {ICON_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  Icon: {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="url"
-                              value={sub.imageUrl || ''}
-                              onChange={(e) => updateSub({ imageUrl: e.target.value })}
-                              placeholder="Image URL (optional)"
-                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -4315,6 +4205,8 @@ export function AdminView({
         demoDiscountINR={Number(demoDiscountINR) || 0}
         showEmailReceiptLine={demoShowEmailLine}
         demoEmail={demoEmail}
+        initialThemeId={demoInitialTheme}
+        initialStep={demoInitialStep}
         onClose={() => setDemoActiveCourse(null)}
         onNotify={onNotify}
       />

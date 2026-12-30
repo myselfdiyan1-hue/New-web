@@ -415,16 +415,6 @@ export function CourseDetailView({
               <div className="mt-4">{renderPdfDownloadButtons()}</div>
             ) : (
               <div className="mt-4 space-y-2.5">
-                {course.previewPdfUrl && onOpenPreview && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenPreview(course)}
-                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/90 bg-white text-xs font-extrabold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#23211A] dark:text-amber-300"
-                  >
-                    <Eye className="h-4 w-4" />
-                    Read Free Sample Preview
-                  </button>
-                )}
                 {renderOrderBumpBox()}
                 <button
                   type="button"
@@ -460,6 +450,16 @@ export function CourseDetailView({
                         Add to Cart
                       </>
                     )}
+                  </button>
+                )}
+                {onOpenPreview && course.previewPdfUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPreview(course)}
+                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/90 bg-white text-sm font-bold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#141518] dark:text-amber-300"
+                  >
+                    <Eye className="h-4 w-4" />
+                    Read Free Sample Preview
                   </button>
                 )}
               </div>
@@ -700,16 +700,6 @@ export function CourseDetailView({
               <div className="mt-5">{renderPdfDownloadButtons()}</div>
             ) : (
               <div className="mt-5 space-y-2.5">
-                {course.previewPdfUrl && onOpenPreview && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenPreview(course)}
-                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/90 bg-white text-xs font-extrabold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#23211A] dark:text-amber-300"
-                  >
-                    <Eye className="h-4 w-4" />
-                    Read Free Sample Preview
-                  </button>
-                )}
                 {renderOrderBumpBox()}
                 <button
                   type="button"
@@ -745,6 +735,16 @@ export function CourseDetailView({
                         Add to Cart
                       </>
                     )}
+                  </button>
+                )}
+                {onOpenPreview && course.previewPdfUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPreview(course)}
+                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/90 bg-white text-sm font-bold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#141518] dark:text-amber-300"
+                  >
+                    <Eye className="h-4 w-4" />
+                    Read Free Sample Preview
                   </button>
                 )}
               </div>

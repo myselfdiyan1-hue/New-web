@@ -45,7 +45,6 @@ interface HomeViewProps {
   onSelectCourse: (course: CourseItem) => void;
   onToggleCart?: (course: CourseItem) => void;
   onOpenPreview?: (course: CourseItem) => void;
-  onCopyCoupon?: (code: string) => void;
   onOpenReviewModal: () => void;
 }
 
@@ -74,7 +73,6 @@ export function HomeView({
   onSelectCourse,
   onToggleCart,
   onOpenPreview,
-  onCopyCoupon,
   onOpenReviewModal,
 }: HomeViewProps) {
   const activeCategories = categories;
@@ -110,12 +108,8 @@ export function HomeView({
         className="animate-ambient pointer-events-none absolute -top-10 left-1/2 -z-10 h-64 w-[88%] -translate-x-1/2 rounded-full bg-gradient-to-r from-amber-200/45 via-yellow-200/50 to-orange-200/35 blur-3xl dark:from-amber-500/12 dark:via-yellow-500/10 dark:to-orange-500/8"
       />
 
-      {/* Exam Countdown & Flash Sale Banner (only shown when enabled by Admin) */}
-      <ExamCountdownBanner
-        flashSale={flashSale}
-        onNavigateTab={onNavigate}
-        onCopyCoupon={onCopyCoupon}
-      />
+      {/* Exam Countdown Timer (only shown when enabled by Admin) */}
+      <ExamCountdownBanner flashSale={flashSale} />
 
       {/* Browse Section */}
       <section aria-labelledby="browse-heading">
@@ -328,10 +322,10 @@ export function HomeView({
                             onOpenPreview(course);
                           }}
                           title="Free Sample Preview"
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-200/80 bg-white px-2.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 dark:border-[#343026] dark:bg-[#23211A] dark:text-amber-300"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-300/80 bg-white px-2.5 py-2 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#141518] dark:text-amber-300"
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Preview</span>
+                          Preview
                         </button>
                       )}
                     </div>

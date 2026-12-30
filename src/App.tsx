@@ -623,7 +623,6 @@ export default function App() {
             onSelectCourse={handleSelectCourse}
             onToggleCart={handleToggleCart}
             onOpenPreview={(c) => setPreviewCourse(c)}
-            onCopyCoupon={(code) => showToast(`Coupon ${code} copied!`)}
             onOpenReviewModal={() => setReviewOpen(true)}
           />
         ) : (
@@ -750,8 +749,6 @@ export default function App() {
             courses: [c],
             currency: 'INR',
             finalINR: c.priceINR,
-            originalINR: c.priceINR,
-            discountINR: 0,
             couponCode: null,
           });
         }}

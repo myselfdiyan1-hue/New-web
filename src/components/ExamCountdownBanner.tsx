@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Copy, Flame, Timer } from 'lucide-react';
-import type { CategoryId, FlashSaleSettings } from '../types';
+import { Timer } from 'lucide-react';
+import type { FlashSaleSettings } from '../types';
 
 interface ExamCountdownBannerProps {
   flashSale?: FlashSaleSettings;
-  onNavigateTab?: (tabId: CategoryId) => void;
-  onCopyCoupon?: (code: string) => void;
 }
 
 interface TimeParts {
@@ -36,15 +34,10 @@ function pad2(n: number): string {
   return String(Math.max(0, n)).padStart(2, '0');
 }
 
-export function ExamCountdownBanner({
-  flashSale,
-  onNavigateTab,
-  onCopyCoupon,
-}: ExamCountdownBannerProps) {
+export function ExamCountdownBanner({ flashSale }: ExamCountdownBannerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
 
-  const hasTimer = Boolean(flashSale?.examDateIso?.trim() || flashSale?.saleEndsAtIso?.trim());
+  const hasTimer = Boolean(flashSale?.examDateIso?.trim());
 
   useEffect(() => {
     if (!flashSale?.enabled || !hasTimer) return;
@@ -57,50 +50,16 @@ export function ExamCountdownBanner({
     [flashSale?.examDateIso, nowMs]
   );
 
-  const saleParts = useMemo(
-    () => getTimeRemaining(flashSale?.saleEndsAtIso, nowMs),
-    [flashSale?.saleEndsAtIso, nowMs]
-  );
-
   if (!flashSale?.enabled) return null;
 
-  // Prefer active sale timer when both exist and sale hasn't expired; also show exam countdown chip
-  const primaryTimer =
-    saleParts && !saleParts.expired
-      ? { parts: saleParts, label: 'Offer Ends In' }
-      : examParts && !examParts.expired
-      ? { parts: examParts, label: flashSale.examName?.trim() || 'Exam Countdown' }
-      : null;
-
-  const secondaryExamDays =
-    saleParts && !saleParts.expired && examParts && !examParts.expired
-      ? `${examParts.days}d ${pad2(examParts.hours)}h left`
-      : null;
-
-  const handleCopy = async () => {
-    const code = flashSale.couponCode?.trim().toUpperCase();
-    if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-    } catch {
-      // Fallback ignored if clipboard blocked
-    }
-    setCopied(true);
-    onCopyCoupon?.(code);
-    window.setTimeout(() => setCopied(false), 1800);
-  };
-
-  const title = flashSale.title?.trim() || 'Exam Special Flash Sale';
-  const badge = flashSale.badgeText?.trim();
-  const coupon = flashSale.couponCode?.trim().toUpperCase();
-  const ctaLabel = flashSale.ctaLabel?.trim() || 'Explore Now';
+  const title = flashSale.title?.trim() || 'Exam Countdown';
+  const showTimer = Boolean(examParts && !examParts.expired);
 
   return (
     <section
-      aria-label="Exam Countdown and Flash Sale"
+      aria-label="Exam Countdown Timer"
       className="animate-card-rise relative overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-br from-[#1C212B] via-[#151821] to-[#0D1017] p-4 text-white shadow-lg shadow-amber-950/15 sm:p-5"
     >
-      {/* Subtle warm ambient corner glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-amber-400/20 blur-3xl"
@@ -111,23 +70,13 @@ export function ExamCountdownBanner({
       />
 
       <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        {/* Left: Copy + Badges */}
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {badge && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-amber-400 to-yellow-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#111827]">
-                <Flame className="h-3 w-3" />
-                {badge}
-              </span>
-            )}
-            {flashSale.examName?.trim() && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-300 ring-1 ring-amber-400/25">
-                <Timer className="h-3 w-3" />
-                {flashSale.examName.trim()}
-                {secondaryExamDays ? ` · ${secondaryExamDays}` : ''}
-              </span>
-            )}
-          </div>
+          {flashSale.examName?.trim() && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-300 ring-1 ring-amber-400/25">
+              <Timer className="h-3 w-3" />
+              {flashSale.examName.trim()}
+            </span>
+          )}
 
           <h2 className="font-bn text-lg font-extrabold leading-snug tracking-tight text-white sm:text-xl">
             {title}
@@ -138,50 +87,19 @@ export function ExamCountdownBanner({
               {flashSale.subtitle.trim()}
             </p>
           )}
-
-          {/* Coupon + CTA row */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {coupon && (
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-dashed border-amber-400/60 bg-amber-400/10 px-3 py-1.5 text-xs font-extrabold tracking-wider text-amber-300 transition-colors hover:bg-amber-400/20"
-                title="Tap to copy coupon code"
-              >
-                <span>{coupon}</span>
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-              </button>
-            )}
-
-            {flashSale.targetTabId?.trim() && onNavigateTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab(flashSale.targetTabId!.trim())}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-3.5 py-1.5 text-xs font-extrabold text-[#111827] shadow-sm transition-transform hover:scale-[1.02] active:scale-95"
-              >
-                <span>{ctaLabel}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
         </div>
 
-        {/* Right: Live Digital Countdown */}
-        {primaryTimer && (
+        {showTimer && examParts && (
           <div className="shrink-0">
             <p className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-300/90 md:text-right">
-              {primaryTimer.label}
+              Time Remaining
             </p>
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
               {[
-                { label: 'Days', value: pad2(primaryTimer.parts.days) },
-                { label: 'Hrs', value: pad2(primaryTimer.parts.hours) },
-                { label: 'Min', value: pad2(primaryTimer.parts.minutes) },
-                { label: 'Sec', value: pad2(primaryTimer.parts.seconds) },
+                { label: 'Days', value: pad2(examParts.days) },
+                { label: 'Hrs', value: pad2(examParts.hours) },
+                { label: 'Min', value: pad2(examParts.minutes) },
+                { label: 'Sec', value: pad2(examParts.seconds) },
               ].map((box) => (
                 <div
                   key={box.label}

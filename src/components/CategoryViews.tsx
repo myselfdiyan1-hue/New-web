@@ -1,55 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowUpRight,
-  BookOpen,
-  Brain,
   Check,
   CheckCircle2,
   ChevronLeft,
-  ClipboardCheck,
   Clock,
   Eye,
-  FileText,
   Globe,
-  GraduationCap,
   Headphones,
   Mail,
   MessageCircle,
-  Mic,
   Phone,
   Send,
   ShoppingCart,
-  Video,
-  X,
 } from 'lucide-react';
 import { MOCK_TESTS } from '../data/catalog';
 import type {
   BrowseCategory,
-  CategoryIconName,
   CategoryId,
   CourseItem,
   HelplineCard,
   HelplineCardIcon,
   MockTestItem,
   SiteSettings,
-  TabSubSection,
   UserSession,
 } from '../types';
 import { isPdfProduct } from '../utils/courseType';
 import { CourseThumbnail } from './CourseThumbnail';
 import { formatPrice } from '../utils/format';
-
-const SUBSECTION_ICONS: Record<CategoryIconName, typeof BookOpen> = {
-  book: BookOpen,
-  message: MessageCircle,
-  file: FileText,
-  graduation: GraduationCap,
-  mic: Mic,
-  brain: Brain,
-  video: Video,
-  clipboard: ClipboardCheck,
-  headphones: Headphones,
-};
 
 interface CategoryViewProps {
   category: Exclude<CategoryId, 'home'>;
@@ -87,11 +65,6 @@ export function CategoryViews({
   onOpenResource,
 }: CategoryViewProps) {
   const [mockFilter, setMockFilter] = useState<'All' | 'Grammar' | 'Class 10' | 'Class 12'>('All');
-  const [selectedSubSectionId, setSelectedSubSectionId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSelectedSubSectionId(null);
-  }, [category]);
 
   const list = categories;
   const meta: BrowseCategory = list.find((c) => c.id === category) || {
@@ -406,125 +379,11 @@ export function CategoryViews({
   }
 
   // All course/item list categories
-  const subSections: TabSubSection[] = (meta.subSections || []).filter(
-    (s) => s.id?.trim() && s.label?.trim()
-  );
-  const hasSubSections = subSections.length > 0;
-  const activeSubSection =
-    hasSubSections && selectedSubSectionId
-      ? subSections.find((s) => s.id === selectedSubSectionId) || null
-      : null;
-
-  const allCategoryItems = courses.filter((course) => course.category === category);
-  const items = activeSubSection
-    ? allCategoryItems.filter((course) => course.subSectionId === activeSubSection.id)
-    : allCategoryItems;
+  const items = courses.filter((course) => course.category === category);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6">
       {renderBackBar(meta.label)}
-
-      {/* 4-column Squircle Sub-Section Grid — strictly hidden unless Admin adds sub-sections */}
-      {hasSubSections && (
-        <section aria-label={`${meta.label} classes and folders`} className="mb-6">
-          <div className="grid grid-cols-4 gap-2.5 sm:gap-4">
-            {subSections.map((sub) => {
-              const isSelected = activeSubSection?.id === sub.id;
-              const SubIcon = SUBSECTION_ICONS[sub.icon || 'book'] || BookOpen;
-              const topText = (sub.badgeTop || '').trim();
-              const bottomText = (sub.badgeBottom || '').trim();
-              const resolvedImg =
-                sub.imageUrl && sub.imageUrl.startsWith('/src/assets/')
-                  ? `${import.meta.env.BASE_URL}${sub.imageUrl.slice(1)}`
-                  : sub.imageUrl;
-
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  onClick={() =>
-                    setSelectedSubSectionId((prev) => (prev === sub.id ? null : sub.id))
-                  }
-                  aria-pressed={isSelected}
-                  className="group flex cursor-pointer flex-col items-center gap-1.5 text-center focus:outline-none sm:gap-2"
-                >
-                  <div
-                    className={`relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-[20px] p-1.5 transition-all duration-200 active:scale-95 sm:rounded-[24px] sm:p-2.5 ${
-                      isSelected
-                        ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-500 text-[#111827] ring-2 ring-amber-300 shadow-lg shadow-amber-500/25'
-                        : 'bg-gradient-to-br from-[#1C212B] via-[#151821] to-[#0D1017] text-white ring-1 ring-amber-400/25 shadow-md group-hover:-translate-y-0.5 group-hover:ring-amber-400/65'
-                    }`}
-                  >
-                    {resolvedImg ? (
-                      <img
-                        src={resolvedImg}
-                        alt={sub.label}
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : (
-                      <>
-                        {topText ? (
-                          <span
-                            className={`text-[20px] font-black leading-none tracking-tight sm:text-[26px] ${
-                              isSelected ? 'text-[#111827]' : 'text-amber-400'
-                            }`}
-                          >
-                            {topText}
-                          </span>
-                        ) : (
-                          <SubIcon
-                            className={`h-7 w-7 sm:h-9 sm:w-9 ${
-                              isSelected ? 'text-[#111827]' : 'text-amber-400'
-                            }`}
-                          />
-                        )}
-                        {bottomText && (
-                          <span
-                            className={`font-bn mt-1 line-clamp-1 max-w-full text-[10.5px] font-extrabold leading-tight tracking-tight sm:mt-1.5 sm:text-[13px] ${
-                              isSelected ? 'text-[#111827]' : 'text-white'
-                            }`}
-                          >
-                            {bottomText}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <span
-                    className={`font-bn line-clamp-2 text-[11.5px] font-semibold leading-tight transition-colors sm:text-[13px] ${
-                      isSelected
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-[#111827] dark:text-gray-200'
-                    }`}
-                  >
-                    {sub.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {activeSubSection && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2 text-xs dark:border-[#2C2A22] dark:bg-[#1B1914]">
-              <p className="font-semibold text-[#111827] dark:text-amber-100">
-                Showing: <span className="font-extrabold text-amber-700 dark:text-amber-300">{activeSubSection.label}</span>
-                <span className="ml-1.5 font-medium text-gray-500 dark:text-gray-400">
-                  ({items.length} item{items.length === 1 ? '' : 's'})
-                </span>
-              </p>
-              <button
-                type="button"
-                onClick={() => setSelectedSubSectionId(null)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#111827] ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-[#23211A] dark:text-amber-200 dark:ring-amber-500/30"
-              >
-                <X className="h-3 w-3" />
-                Show All
-              </button>
-            </div>
-          )}
-        </section>
-      )}
 
       {items.length === 0 ? (
         <div className="rounded-2xl border border-amber-200/70 bg-white p-10 text-center dark:border-[#2C2A22] dark:bg-[#17181D]">
@@ -537,22 +396,11 @@ export function CategoryViews({
             />
           )}
           <h2 className="text-lg font-bold text-[#111827] dark:text-white">
-            {activeSubSection ? activeSubSection.label : meta.label}
+            {meta.label}
           </h2>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {activeSubSection
-              ? 'No items assigned to this folder yet. Tap Show All to browse everything in this section.'
-              : 'No courses or PDFs added to this section yet. Add items from the Admin Panel anytime.'}
+            No courses or PDFs added to this section yet. Add items from the Admin Panel anytime.
           </p>
-          {activeSubSection && (
-            <button
-              type="button"
-              onClick={() => setSelectedSubSectionId(null)}
-              className="btn-yellow mt-4 cursor-pointer rounded-xl px-4 py-2 text-xs font-bold"
-            >
-              Show All Items
-            </button>
-          )}
         </div>
       ) : (
       <div
@@ -652,8 +500,8 @@ export function CategoryViews({
                           onOpenPreview(course);
                         }}
                         aria-label={`Preview ${course.title}`}
-                        title="Free Sample Preview"
-                        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-amber-200 bg-white text-amber-700 transition-colors hover:bg-amber-50 dark:border-[#343026] dark:bg-[#23211A] dark:text-amber-300"
+                        title="Free Preview"
+                        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-amber-300 bg-white text-amber-700 transition-colors hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#141518] dark:text-amber-300"
                       >
                         <Eye className="h-4 w-4" />
                       </button>

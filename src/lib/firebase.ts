@@ -43,13 +43,14 @@ import type {
   OrderStatus,
   PaymentOrder,
   PaymentSettings,
+  PaymentThemesConfig,
   QrStyle,
   QrTheme,
   SiteSettings,
-  TabSubSection,
   Testimonial,
   UserProfile,
 } from '../types';
+import { DEFAULT_PAYMENT_THEMES, normalizePaymentThemes } from '../utils/paymentThemes';
 
 export const ADMIN_EMAIL = 'myselfdiyan1@gmail.com';
 
@@ -206,6 +207,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   verifyEndpointUrl: '',
   successTickColor: '#10b981',
   adminDemoMode: false,
+  paymentThemes: DEFAULT_PAYMENT_THEMES,
 };
 
 function sanitizeHexColor(value: string | undefined, fallback = '#10b981'): string {
@@ -312,47 +314,13 @@ function sanitizeHelplineCards(cards: HelplineCard[] | undefined): HelplineCard[
   return result;
 }
 
-function sanitizeSubSections(sections: TabSubSection[] | undefined): TabSubSection[] {
-  if (!Array.isArray(sections)) return [];
-  const result: TabSubSection[] = [];
-  for (const s of sections.slice(0, 24)) {
-    const label = String(s?.label || '').trim().slice(0, 40);
-    if (!label) continue;
-    const id = sanitizeSlug(String(s?.id || label), `sub-${result.length}`);
-    const icon: CategoryIconName =
-      s?.icon && VALID_ICONS.includes(s.icon) ? s.icon : 'book';
-    const item: TabSubSection = {
-      id,
-      label,
-      badgeTop: String(s?.badgeTop || '').trim().slice(0, 12),
-      badgeBottom: String(s?.badgeBottom || '').trim().slice(0, 16),
-      icon,
-      imageUrl: s?.imageUrl ? sanitizeImageUrl(s.imageUrl, 60000) : '',
-    };
-    result.push(item);
-  }
-  return result;
-}
-
 function sanitizeFlashSale(fs: FlashSaleSettings | undefined): FlashSaleSettings {
   return {
     enabled: Boolean(fs?.enabled),
     title: String(fs?.title || '').trim().slice(0, 100),
     subtitle: String(fs?.subtitle || '').trim().slice(0, 180),
-    badgeText: String(fs?.badgeText || '').trim().slice(0, 32),
-    couponCode: String(fs?.couponCode || '')
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, '')
-      .slice(0, 24),
-    targetTabId: String(fs?.targetTabId || '')
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]/g, '')
-      .slice(0, 60),
     examName: String(fs?.examName || '').trim().slice(0, 60),
     examDateIso: String(fs?.examDateIso || '').trim().slice(0, 40),
-    saleEndsAtIso: String(fs?.saleEndsAtIso || '').trim().slice(0, 40),
-    ctaLabel: String(fs?.ctaLabel || '').trim().slice(0, 40),
   };
 }
 
@@ -394,7 +362,6 @@ function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
     imageUrl: sanitizeImageUrl(tab.imageUrl, 140000),
     description: (tab.description || '').trim().slice(0, 240),
     order: Math.max(-100, Math.min(1000, Number(tab.order ?? fallbackOrder) || 0)),
-    subSections: sanitizeSubSections(tab.subSections),
   };
 }
 
@@ -405,10 +372,6 @@ function sanitizeCoursePayload(course: CourseItem) {
     Number.isFinite(rawOriginal) && rawOriginal > 0
       ? Math.max(0, Math.min(100000, rawOriginal))
       : 0;
-  const subSectionId = (course.subSectionId || '')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '')
-    .slice(0, 60);
   const isBundle = Boolean(course.isBundle);
   const bundleCourseIds = isBundle
     ? sanitizeBundleCourseIds(course.bundleCourseIds, course.id)
@@ -419,7 +382,6 @@ function sanitizeCoursePayload(course: CourseItem) {
     fullDescription: (course.fullDescription || []).slice(0, 25).map((line) => String(line)),
     category: categorySlug,
     categoryLabel: (course.categoryLabel || 'Course').trim().slice(0, 60) || 'Course',
-    subSectionId,
     priceINR: Math.max(0, Math.min(100000, Number(course.priceINR) || 0)),
     originalPriceINR,
     isNew: Boolean(course.isNew),
@@ -461,20 +423,6 @@ export async function fetchTabs(): Promise<BrowseCategory[] | null> {
           imageUrl: data.imageUrl ? String(data.imageUrl) : '',
           description: String(data.description || ''),
           order: typeof data.order === 'number' ? data.order : 0,
-          subSections: Array.isArray(data.subSections)
-            ? (data.subSections as TabSubSection[])
-                .map((s, idx) => ({
-                  id: String(s?.id || `sub-${idx}`).trim(),
-                  label: String(s?.label || '').trim(),
-                  badgeTop: s?.badgeTop ? String(s.badgeTop) : '',
-                  badgeBottom: s?.badgeBottom ? String(s.badgeBottom) : '',
-                  icon: (VALID_ICONS.includes(s?.icon as CategoryIconName)
-                    ? s.icon
-                    : 'book') as CategoryIconName,
-                  imageUrl: s?.imageUrl ? String(s.imageUrl) : '',
-                }))
-                .filter((s) => s.id && s.label)
-            : [],
         };
       })
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -574,7 +522,6 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
         fullDescription: Array.isArray(data.fullDescription) ? data.fullDescription : [],
         category: String(data.category || 'paid-courses'),
         categoryLabel: String(data.categoryLabel || ''),
-        subSectionId: data.subSectionId ? String(data.subSectionId) : undefined,
         priceINR: Number(data.priceINR || 0),
         originalPriceINR:
           typeof data.originalPriceINR === 'number' && data.originalPriceINR > 0
@@ -900,13 +847,8 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
               enabled: Boolean((data.flashSale as FlashSaleSettings).enabled),
               title: String((data.flashSale as FlashSaleSettings).title || ''),
               subtitle: String((data.flashSale as FlashSaleSettings).subtitle || ''),
-              badgeText: String((data.flashSale as FlashSaleSettings).badgeText || ''),
-              couponCode: String((data.flashSale as FlashSaleSettings).couponCode || ''),
-              targetTabId: String((data.flashSale as FlashSaleSettings).targetTabId || ''),
               examName: String((data.flashSale as FlashSaleSettings).examName || ''),
               examDateIso: String((data.flashSale as FlashSaleSettings).examDateIso || ''),
-              saleEndsAtIso: String((data.flashSale as FlashSaleSettings).saleEndsAtIso || ''),
-              ctaLabel: String((data.flashSale as FlashSaleSettings).ctaLabel || ''),
             }
           : undefined,
       orderBump:
@@ -982,6 +924,11 @@ export async function fetchPaymentSettings(): Promise<PaymentSettings | null> {
         '#10b981'
       ),
       adminDemoMode: Boolean(data.adminDemoMode),
+      paymentThemes: normalizePaymentThemes(
+        data.paymentThemes && typeof data.paymentThemes === 'object'
+          ? (data.paymentThemes as Partial<PaymentThemesConfig>)
+          : undefined
+      ),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -1002,6 +949,7 @@ export async function savePaymentSettingsAdmin(settings: PaymentSettings): Promi
       verifyEndpointUrl: sanitizeHttpUrl(settings.verifyEndpointUrl, 300),
       successTickColor: sanitizeHexColor(settings.successTickColor, '#10b981'),
       adminDemoMode: Boolean(settings.adminDemoMode),
+      paymentThemes: normalizePaymentThemes(settings.paymentThemes),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

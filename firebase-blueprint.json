@@ -14,7 +14,6 @@
         "imageUrl": { "type": "string", "maxLength": 140000 },
         "description": { "type": "string", "maxLength": 240 },
         "order": { "type": "number" },
-        "subSections": { "type": "array", "description": "Optional square sub-section tiles inside this tab (max 24)." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -30,7 +29,6 @@
         "fullDescription": { "type": "array", "description": "Paragraph lines (max 25)." },
         "category": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9_\\-]+$" },
         "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "subSectionId": { "type": "string", "maxLength": 60 },
         "priceINR": { "type": "number", "description": "Price in INR, 0 for free." },
         "originalPriceINR": { "type": "number", "description": "Optional MRP / strikethrough price in INR for bundle savings." },
         "isNew": { "type": "boolean" },
@@ -107,7 +105,7 @@
         "contactEmail": { "type": "string", "maxLength": 120 },
         "contactTelegramUrl": { "type": "string", "maxLength": 300 },
         "helplineCards": { "type": "array", "description": "Customizable square helpline contact tiles with optional uploaded logo (max 12)." },
-        "flashSale": { "type": "object", "description": "Optional homepage Exam Countdown + Flash Sale banner settings." },
+        "flashSale": { "type": "object", "description": "Optional homepage Exam Countdown Timer settings." },
         "orderBump": { "type": "object", "description": "Optional checkout/cart one-tap Order Bump add-on settings." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -128,6 +126,7 @@
         "verifyEndpointUrl": { "type": "string", "maxLength": 300 },
         "successTickColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "adminDemoMode": { "type": "boolean" },
+        "paymentThemes": { "type": "object", "description": "Price-tiered checkout and invoice theme toggles and minimum INR thresholds (natural, universal, cosmic)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["upiId", "payeeName", "qrTheme", "qrStyle", "autoVerifyEnabled", "updatedAt"]

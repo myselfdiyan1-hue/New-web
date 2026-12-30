@@ -2,21 +2,29 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Copy,
   Download,
+  FileText,
   Loader2,
   Lock,
   Mail,
-  RefreshCw,
+  Printer,
   X,
 } from 'lucide-react';
-import type { CourseItem, PaymentSettings, SiteSettings } from '../types';
+import type { CourseItem, PaymentSettings, PaymentThemeId, SiteSettings } from '../types';
 import { isPdfProduct } from '../utils/courseType';
 import { formatPrice } from '../utils/format';
+import { PAYMENT_THEME_LIST, resolvePaymentTheme } from '../utils/paymentThemes';
+import {
+  getPaymentThemeTokens,
+  QrFrameAccents,
+  SuccessSealHalo,
+  ThemeBackdropArt,
+  ThemeEmblem,
+} from './PaymentThemeArt';
 import { buildUpiPaymentUri, StyledQrCode } from './StyledQrCode';
+import { ThemedInvoiceCard, type InvoiceData } from './ThemedInvoice';
 
 interface PaymentDemoModalProps {
   course: CourseItem | null;
@@ -34,6 +42,10 @@ interface PaymentDemoModalProps {
   showEmailReceiptLine?: boolean;
   /** Optional fake recipient email displayed in the simulated receipt line */
   demoEmail?: string;
+  /** Optional theme override to preview a specific edition immediately */
+  initialThemeId?: PaymentThemeId | 'auto';
+  /** Optional starting screen inside demo */
+  initialStep?: 'pay' | 'success' | 'invoice';
   onClose: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -73,13 +85,15 @@ export function PaymentDemoModal({
   demoDiscountINR = 0,
   showEmailReceiptLine = true,
   demoEmail = 'student@gmail.com',
+  initialThemeId = 'auto',
+  initialStep = 'pay',
   onClose,
   onNotify,
 }: PaymentDemoModalProps) {
-  const [step, setStep] = useState<'pay' | 'success'>('pay');
+  const [step, setStep] = useState<'pay' | 'success' | 'invoice'>(initialStep);
+  const [selectedTheme, setSelectedTheme] = useState<PaymentThemeId | 'auto'>(initialThemeId);
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [checking, setChecking] = useState(false);
-  const [showManualUtr, setShowManualUtr] = useState(false);
   const [utrInput, setUtrInput] = useState('');
   const [utrChecking, setUtrChecking] = useState(false);
   const [copiedOrderRef, setCopiedOrderRef] = useState(false);
@@ -87,22 +101,20 @@ export function PaymentDemoModal({
   const [orderRef, setOrderRef] = useState(() => generateDemoOrderRef());
   const [verifiedUtr, setVerifiedUtr] = useState(() => generateDemoUtr());
 
-  // Reset state whenever a new demo course opens
   useEffect(() => {
     if (!course) return;
-    setStep('pay');
+    setStep(initialStep);
+    setSelectedTheme(initialThemeId);
     setSecondsLeft(600);
     setChecking(false);
-    setShowManualUtr(false);
     setUtrInput('');
     setUtrChecking(false);
     setCopiedOrderRef(false);
     setCopiedUpi(false);
     setOrderRef(generateDemoOrderRef());
     setVerifiedUtr(generateDemoUtr());
-  }, [course]);
+  }, [course, initialThemeId, initialStep]);
 
-  // Countdown timer
   useEffect(() => {
     if (!course || step !== 'pay') return;
     const timer = window.setInterval(() => {
@@ -111,9 +123,9 @@ export function PaymentDemoModal({
     return () => window.clearInterval(timer);
   }, [course, step]);
 
-  // Auto-verify simulation timer
+  // Auto-verify simulation timer (only when running in auto-detect mode on pay screen)
   useEffect(() => {
-    if (!course || step !== 'pay' || verifyDelaySec <= 0) return;
+    if (!course || step !== 'pay' || verifyDelaySec <= 0 || initialThemeId !== 'auto') return;
     const startCheckAt = Math.max(800, (verifyDelaySec - 1.2) * 1000);
     const completeAt = verifyDelaySec * 1000;
 
@@ -130,7 +142,7 @@ export function PaymentDemoModal({
       window.clearTimeout(checkTimer);
       window.clearTimeout(doneTimer);
     };
-  }, [course, step, verifyDelaySec]);
+  }, [course, step, verifyDelaySec, initialThemeId]);
 
   const payeeName =
     paymentSettings.payeeName.trim() || siteSettings.siteName.trim() || 'GYAN BINDU';
@@ -150,7 +162,12 @@ export function PaymentDemoModal({
     ? `${finalAmount}.00`
     : finalAmount.toFixed(2);
 
-  // Use a non-payable sample URI so even if a viewer scans the video frame, no real debit occurs
+  const resolvedThemeId: PaymentThemeId =
+    selectedTheme === 'auto'
+      ? resolvePaymentTheme(finalAmount, paymentSettings.paymentThemes)
+      : selectedTheme;
+  const tokens = getPaymentThemeTokens(resolvedThemeId, tickColor);
+
   const demoQrUri = useMemo(() => {
     return buildUpiPaymentUri({
       upiId: 'example-demo@upi',
@@ -164,11 +181,43 @@ export function PaymentDemoModal({
 
   const isPdf = isPdfProduct(course);
 
+  const invoiceData: InvoiceData = {
+    orderRef,
+    utr: verifiedUtr,
+    issuedAt: new Date().toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    merchantName: payeeName,
+    merchantLogoUrl: siteSettings.logoUrl || undefined,
+    merchantUpi: upiId,
+    customerName: 'Demo Student',
+    customerEmail: demoEmail.trim() || 'student@gmail.com',
+    items: [
+      {
+        title: course.title,
+        priceINR: baseAmount,
+        isBundle: Boolean(course.isBundle),
+      },
+    ],
+    currency: 'INR',
+    subtotalINR: baseAmount,
+    discountINR: appliedDiscount,
+    couponCode: cleanCoupon || null,
+    totalINR: finalAmount,
+    supportText: paymentSettings.supportMobile
+      ? `Support: ${paymentSettings.supportMobile}`
+      : undefined,
+    themeId: resolvedThemeId,
+    tickColor,
+  };
+
   const handleCopyOrderRef = async () => {
     try {
       await navigator.clipboard.writeText(orderRef);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
     setCopiedOrderRef(true);
     window.setTimeout(() => setCopiedOrderRef(false), 1600);
@@ -178,19 +227,10 @@ export function PaymentDemoModal({
     try {
       await navigator.clipboard.writeText(upiId);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
     setCopiedUpi(true);
     window.setTimeout(() => setCopiedUpi(false), 1600);
-  };
-
-  const handleManualCheckNow = () => {
-    if (checking || step !== 'pay') return;
-    setChecking(true);
-    window.setTimeout(() => {
-      setChecking(false);
-      setStep('success');
-    }, 950);
   };
 
   const handleDemoUtrSubmit = (e: React.FormEvent) => {
@@ -204,7 +244,7 @@ export function PaymentDemoModal({
     window.setTimeout(() => {
       setUtrChecking(false);
       setStep('success');
-    }, 900);
+    }, 700);
   };
 
   const handleDemoAction = (label: string) => {
@@ -214,7 +254,7 @@ export function PaymentDemoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Payment Checkout Preview"
@@ -222,340 +262,447 @@ export function PaymentDemoModal({
       <button
         type="button"
         onClick={onClose}
-        className="animate-fade-in fixed inset-0 bg-black/55 backdrop-blur-[3px]"
+        className="no-print animate-fade-in fixed inset-0 bg-black/65 backdrop-blur-[3px]"
         aria-label="Close"
       />
 
-      <div className="relative z-10 w-full max-w-[360px]">
-        {/* Subtle offset accent backing layer matching live CheckoutModal */}
-        {step === 'pay' && (
-          <div
-            aria-hidden="true"
-            style={{ backgroundColor: tickColor }}
-            className="pointer-events-none absolute -bottom-2 -right-2 left-3 top-3 rounded-[26px] opacity-55"
-          />
-        )}
-
-        <div className="animate-sheet-up relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[24px] border border-gray-200/80 bg-white text-[#111827] shadow-2xl">
-          <div
-            className={
-              step === 'success'
-                ? 'relative overflow-y-auto bg-white p-6 sm:p-7'
-                : 'overflow-y-auto bg-white px-5 pb-4 pt-4 text-[#111827]'
-            }
-          >
-            {step === 'success' ? (
-              <div className="animate-fade-in py-4 text-center text-[#111827]">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close success screen"
-                  className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-
-                {/* Animated Solid Color Circular Tick Mark */}
-                <div className="relative mx-auto mt-3 flex h-24 w-24 items-center justify-center">
-                  <span
-                    style={{ backgroundColor: tickColor }}
-                    className="animate-success-ring absolute inset-0 rounded-full opacity-25"
-                  />
-                  <div
-                    style={{
-                      backgroundColor: tickColor,
-                      boxShadow: `0 12px 30px -8px ${tickColor}99`,
-                    }}
-                    className="animate-success-pop relative flex h-20 w-20 items-center justify-center rounded-full text-white"
-                  >
-                    <svg
-                      viewBox="0 0 32 32"
-                      className="h-11 w-11"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M7 16.5L13 22.5L25 10"
-                        stroke="white"
-                        strokeWidth="3.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="animate-check-draw"
-                      />
-                    </svg>
-                  </div>
-                </div>
-
-                <h3 className="mt-5 text-2xl font-extrabold tracking-tight text-[#111827]">
-                  Payment Successful!
-                </h3>
-                <p className="mt-1.5 text-sm font-medium text-gray-500">
-                  Thank you for your payment
-                </p>
-
-                {/* Clean Receipt Summary Card */}
-                <div className="mt-5 rounded-2xl border border-gray-200 bg-gray-50/80 p-4 text-left text-xs">
-                  <div className="flex items-center justify-between gap-2 py-1.5">
-                    <span className="text-gray-500">Merchant</span>
-                    <span className="truncate font-bold text-[#111827]">{payeeName}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
-                    <span className="text-gray-500">Amount Paid</span>
-                    <span className="text-sm font-extrabold tabular-nums text-[#111827]">
-                      {formatPrice(finalAmount, 'INR')}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
-                    <span className="text-gray-500">Order ID</span>
-                    <span className="font-mono font-semibold text-[#111827]">{orderRef}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 py-1.5">
-                    <span className="text-gray-500">UTR / Ref</span>
-                    <span className="font-mono font-semibold text-[#111827]">{verifiedUtr}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/70 pt-2">
-                    <span className="text-gray-500">Verification</span>
-                    <span
-                      style={{
-                        color: tickColor,
-                        backgroundColor: `${tickColor}1A`,
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                    >
-                      <Check className="h-3 w-3" strokeWidth={3} />
-                      Payment received
-                    </span>
-                  </div>
-                </div>
-
-                <p className="mt-3 text-xs font-medium text-gray-500">
-                  Payment detected automatically! Order {orderRef} unlocked.
-                </p>
-
-                {showEmailReceiptLine && (
-                  <div className="mt-3.5 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-                    <Mail className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      Invoice sent to {demoEmail.trim() || 'student@gmail.com'}
-                    </span>
-                  </div>
-                )}
-
-                <div className="mt-5 space-y-2.5">
-                  {isPdf && (
-                    <button
-                      type="button"
-                      onClick={() => handleDemoAction('Download PDF Now clicked')}
-                      style={{ backgroundColor: tickColor }}
-                      className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-95"
-                    >
-                      <Download className="h-4 w-4" />
-                      Download PDF Now
-                    </button>
-                  )}
+      <div className="relative z-10 flex max-h-[96vh] w-full max-w-[490px] flex-col items-center gap-3 overflow-y-auto py-1">
+        {/* Compact Admin Preview Switcher Bar */}
+        <div className="no-print flex w-full flex-col gap-2 rounded-2xl border border-white/15 bg-[#111827]/95 p-2.5 text-white shadow-xl backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {PAYMENT_THEME_LIST.map((theme) => {
+                const active = resolvedThemeId === theme.id;
+                return (
                   <button
+                    key={theme.id}
                     type="button"
-                    onClick={() => handleDemoAction(isPdf ? 'Open PDF Page' : 'Open Course Content')}
-                    className="h-11 w-full cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-bold text-[#111827] transition-colors hover:bg-gray-50"
+                    onClick={() => setSelectedTheme(theme.id)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-amber-400 text-[#111827]'
+                        : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                    }`}
                   >
-                    {isPdf ? 'Open PDF Page' : 'Open Course Content'}
+                    {theme.name}
                   </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleDemoUtrSubmit} className="space-y-3 text-[#111827]">
-                {/* Top Minimal Brand Bar */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {siteSettings.logoUrl ? (
-                      <img
-                        src={siteSettings.logoUrl}
-                        alt={payeeName}
-                        className="h-6 w-6 shrink-0 rounded-md object-cover"
-                      />
-                    ) : (
-                      <span
-                        style={{ backgroundColor: tickColor }}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-black text-white"
-                      >
-                        {payeeName.slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    <span className="truncate text-sm font-extrabold tracking-tight text-[#111827]">
-                      {payeeName}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label="Close checkout"
-                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {/* Order Total */}
-                <div className="pt-0.5">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-gray-400">
-                    Order Total
-                  </p>
-                  <div className="mt-0.5 flex items-baseline gap-1.5">
-                    <span className="text-[28px] font-black leading-none tracking-tight tabular-nums text-[#111827]">
-                      ₹{formattedTotal}
-                    </span>
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-gray-400">
-                      INR
-                    </span>
-                  </div>
-                  {cleanCoupon && (
-                    <p className="mt-1 truncate text-[10px] font-medium text-gray-500">
-                      Coupon {cleanCoupon}
-                      {appliedDiscount > 0 ? ` (−₹${appliedDiscount})` : ''}
-                    </p>
-                  )}
-                </div>
-
-                {/* Inner Crisp White QR Box */}
-                <div className="rounded-2xl border border-gray-100 bg-white px-3 pb-3 pt-3.5 text-center shadow-[0_2px_14px_rgba(17,24,39,0.04)]">
-                  <StyledQrCode
-                    value={demoQrUri}
-                    minimal
-                    accentColor={tickColor}
-                    style={paymentSettings.qrStyle}
-                    logoUrl={paymentSettings.qrLogoUrl}
-                    size={168}
-                    showDownload
-                    downloadLabel="Save QR"
-                    downloadFileName={`demo-qr-rs${finalAmount}.png`}
-                    caption="Scan & pay with any UPI app"
-                  />
-                </div>
-
-                {/* Compact Key-Value Summary Rows */}
-                <div className="divide-y divide-gray-100 rounded-xl px-0.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-gray-400">Merchant</span>
-                    <span className="inline-flex min-w-0 items-center gap-1 font-bold text-[#111827]">
-                      <span className="truncate">{payeeName}</span>
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-gray-400">Order ID</span>
-                    <button
-                      type="button"
-                      onClick={handleCopyOrderRef}
-                      title="Copy Order ID"
-                      className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold text-[#111827] hover:opacity-75"
-                    >
-                      <span className="max-w-[160px] truncate">{orderRef}</span>
-                      {copiedOrderRef ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5 text-gray-400" />
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-gray-400">Expires In</span>
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#111827]">
-                      <Clock className="h-3.5 w-3.5 text-gray-400" />
-                      {formatCountdown(secondsLeft)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-gray-400">Verification</span>
-                    <span
-                      style={{
-                        backgroundColor: `${tickColor}18`,
-                        color: tickColor,
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                    >
-                      <span
-                        style={{
-                          borderColor: `${tickColor}40`,
-                          borderTopColor: tickColor,
-                        }}
-                        className="h-3 w-3 animate-spin rounded-full border-2"
-                        aria-hidden="true"
-                      />
-                      Waiting for payment…
-                    </span>
-                  </div>
-                </div>
-
-                {/* Inline UTR Input + Verify Button (matches live CheckoutModal) */}
-                <div className="flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      type="text"
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UTR / Ref ID"
-                      maxLength={32}
-                      className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 pr-8 font-mono text-xs font-semibold tracking-wider text-[#111827] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:outline-none"
-                    />
-                    {utrChecking && (
-                      <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-emerald-600" />
-                    )}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={utrChecking || checking}
-                    style={{ backgroundColor: tickColor }}
-                    className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-60"
-                  >
-                    {utrChecking ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Checking
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="h-3.5 w-3.5" />
-                        Verify
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Minimal Footer */}
-                <div className="flex items-center justify-center gap-2 pt-0.5 text-[11px] text-gray-400">
-                  <button
-                    type="button"
-                    onClick={handleCopyUpi}
-                    className="inline-flex cursor-pointer items-center gap-1 font-medium text-gray-500 hover:text-[#111827]"
-                  >
-                    {copiedUpi ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-500" />
-                        Copied UPI
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        Copy UPI ID
-                      </>
-                    )}
-                  </button>
-                  <span aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="cursor-pointer font-medium text-gray-500 hover:text-[#111827]"
-                  >
-                    Contact Support
-                  </button>
-                </div>
-              </form>
-            )}
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close demo"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/10 text-gray-200 hover:bg-white/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl bg-white/10 p-1">
+            {(
+              [
+                { id: 'pay', label: 'Payment Page' },
+                { id: 'success', label: 'Success' },
+                { id: 'invoice', label: 'Invoice' },
+              ] as const
+            ).map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                onClick={() => setStep(view.id)}
+                className={`flex-1 cursor-pointer rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
+                  step === view.id
+                    ? 'bg-white text-[#111827] shadow-xs'
+                    : 'text-gray-300 hover:text-white'
+                }`}
+              >
+                {view.label}
+              </button>
+            ))}
           </div>
         </div>
+
+        {/* Invoice View */}
+        {step === 'invoice' ? (
+          <div className="w-full space-y-2.5">
+            <ThemedInvoiceCard data={invoiceData} />
+            <div className="no-print flex justify-center">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="btn-yellow inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-5 text-xs font-extrabold"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Test Print / Save PDF
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="relative w-full max-w-[368px]">
+            {/* Offset Backing Layer */}
+            {step === 'pay' && (
+              <div
+                aria-hidden="true"
+                style={tokens.backingStyle}
+                className="pointer-events-none absolute -bottom-2 -right-2 left-3 top-3 rounded-[28px] opacity-60"
+              />
+            )}
+
+            <div
+              className={`animate-sheet-up relative flex max-h-[82vh] w-full flex-col overflow-hidden ${tokens.shellClass}`}
+            >
+              <ThemeBackdropArt
+                themeId={resolvedThemeId}
+                variant={step === 'success' ? 'success' : 'checkout'}
+              />
+
+              <div
+                className={`relative z-10 overflow-y-auto ${
+                  step === 'success' ? 'p-6 sm:p-7' : 'px-5 pb-4 pt-4'
+                }`}
+              >
+                {step === 'success' ? (
+                  <div className="animate-fade-in py-3 text-center">
+                    {/* Circular Animated Seal */}
+                    <div className="relative mx-auto mt-2 flex h-24 w-24 items-center justify-center">
+                      <SuccessSealHalo themeId={resolvedThemeId} tickColor={tokens.accentColor} />
+                      <div
+                        style={{
+                          ...tokens.buttonStyle,
+                          boxShadow: `0 12px 30px -8px ${tokens.accentColor}88`,
+                        }}
+                        className={`animate-success-pop relative flex h-20 w-20 items-center justify-center rounded-full ${tokens.buttonTextClass}`}
+                      >
+                        <svg viewBox="0 0 32 32" className="h-11 w-11" fill="none" aria-hidden="true">
+                          <path
+                            d="M7 16.5L13 22.5L25 10"
+                            stroke="currentColor"
+                            strokeWidth="3.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="animate-check-draw"
+                          />
+                        </svg>
+                      </div>
+                    </div>
+
+                    <h3
+                      style={tokens.displayFontStyle}
+                      className={`mt-5 text-2xl font-extrabold tracking-tight ${tokens.rowValueClass}`}
+                    >
+                      Payment Successful!
+                    </h3>
+                    <p className={`mt-1 text-xs font-medium ${tokens.mutedTextClass}`}>
+                      {tokens.sealTitle}
+                    </p>
+
+                    <div className={`mt-5 p-4 text-left text-xs ${tokens.receiptCardClass}`}>
+                      <div className="flex items-center justify-between gap-2 py-1.5">
+                        <span className={tokens.mutedTextClass}>Merchant</span>
+                        <span className={`truncate font-bold ${tokens.rowValueClass}`}>
+                          {payeeName}
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center justify-between gap-2 border-t py-1.5 ${
+                          tokens.isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                      >
+                        <span className={tokens.mutedTextClass}>Amount Paid</span>
+                        <span className={`text-sm font-extrabold tabular-nums ${tokens.totalTextClass}`}>
+                          {formatPrice(finalAmount, 'INR')}
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center justify-between gap-2 border-t py-1.5 ${
+                          tokens.isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                      >
+                        <span className={tokens.mutedTextClass}>Order ID</span>
+                        <span className={`font-mono font-semibold ${tokens.rowValueClass}`}>
+                          {orderRef}
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center justify-between gap-2 border-t py-1.5 ${
+                          tokens.isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                      >
+                        <span className={tokens.mutedTextClass}>UTR / Ref</span>
+                        <span className={`font-mono font-semibold ${tokens.rowValueClass}`}>
+                          {verifiedUtr}
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center justify-between gap-2 border-t pt-2 ${
+                          tokens.isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                      >
+                        <span className={tokens.mutedTextClass}>Verification</span>
+                        <span
+                          style={tokens.badgeStyle}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${tokens.badgeClass}`}
+                        >
+                          <Check className="h-3 w-3" strokeWidth={3} />
+                          Payment received
+                        </span>
+                      </div>
+                    </div>
+
+                    {showEmailReceiptLine && (
+                      <div
+                        className={`mt-3.5 flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                          tokens.isDark
+                            ? 'border-amber-300/25 bg-amber-400/10 text-amber-200'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        }`}
+                      >
+                        <Mail className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          Invoice sent to {demoEmail.trim() || 'student@gmail.com'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="mt-5 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setStep('invoice')}
+                        style={tokens.buttonStyle}
+                        className={`flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-extrabold shadow-sm transition-opacity hover:opacity-95 ${tokens.buttonTextClass}`}
+                      >
+                        <FileText className="h-4 w-4" />
+                        View {tokens.label} Invoice
+                      </button>
+                      {isPdf && (
+                        <button
+                          type="button"
+                          onClick={() => handleDemoAction('Download PDF Now clicked')}
+                          className={`flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border text-xs font-bold ${tokens.secondaryBtnClass}`}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download PDF Now
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleDemoUtrSubmit} className="space-y-3">
+                    {/* Top Brand Bar */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {siteSettings.logoUrl ? (
+                          <img
+                            src={siteSettings.logoUrl}
+                            alt={payeeName}
+                            className="h-7 w-7 shrink-0 rounded-lg bg-white/90 object-cover"
+                          />
+                        ) : (
+                          <span
+                            style={tokens.buttonStyle}
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black ${tokens.buttonTextClass}`}
+                          >
+                            {payeeName.slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <span
+                            style={tokens.displayFontStyle}
+                            className={`block truncate text-sm font-extrabold tracking-tight ${tokens.headerTextClass}`}
+                          >
+                            {payeeName}
+                          </span>
+                          {resolvedThemeId !== 'classic' && (
+                            <span
+                              className={`flex items-center gap-1 text-[10px] font-semibold ${
+                                resolvedThemeId === 'universal'
+                                  ? 'text-blue-200'
+                                  : resolvedThemeId === 'cosmic'
+                                  ? 'text-amber-300'
+                                  : 'text-[#4c6b58]'
+                              }`}
+                            >
+                              <ThemeEmblem themeId={resolvedThemeId} className="h-3 w-3" />
+                              {tokens.label}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close checkout"
+                        className={`flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${tokens.closeBtnClass}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Order Total */}
+                    <div className={resolvedThemeId === 'universal' ? 'pb-1.5 pt-0.5' : 'pt-0.5'}>
+                      <p
+                        className={`text-[10px] font-bold uppercase tracking-[0.1em] ${
+                          resolvedThemeId === 'universal' ? 'text-blue-200' : tokens.mutedTextClass
+                        }`}
+                      >
+                        Order Total
+                      </p>
+                      <div className="mt-0.5 flex items-baseline gap-1.5">
+                        <span
+                          style={tokens.displayFontStyle}
+                          className={`text-[28px] font-black leading-none tracking-tight tabular-nums ${
+                            resolvedThemeId === 'universal' ? 'text-white' : tokens.totalTextClass
+                          }`}
+                        >
+                          ₹{formattedTotal}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold uppercase tracking-wide ${
+                            resolvedThemeId === 'universal' ? 'text-blue-200' : tokens.mutedTextClass
+                          }`}
+                        >
+                          INR
+                        </span>
+                      </div>
+                      {cleanCoupon && (
+                        <p
+                          className={`mt-1 truncate text-[10px] font-medium ${
+                            resolvedThemeId === 'universal' ? 'text-blue-100' : tokens.mutedTextClass
+                          }`}
+                        >
+                          Coupon {cleanCoupon}
+                          {appliedDiscount > 0 ? ` (−₹${appliedDiscount})` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Crisp White Scannable QR Pad (always high-contrast white inside!) */}
+                    <div className={`px-3 pb-3 pt-3.5 text-center ${tokens.qrOuterClass}`}>
+                      <QrFrameAccents themeId={resolvedThemeId} />
+                      <StyledQrCode
+                        value={demoQrUri}
+                        minimal
+                        accentColor={tokens.accentColor}
+                        style={paymentSettings.qrStyle}
+                        logoUrl={paymentSettings.qrLogoUrl}
+                        size={164}
+                        showDownload
+                        downloadLabel="Save QR"
+                        downloadFileName={`demo-qr-rs${finalAmount}.png`}
+                        caption="Scan & pay with any UPI app"
+                      />
+                    </div>
+
+                    {/* Summary Rows */}
+                    <div className={`divide-y rounded-xl px-0.5 text-xs ${tokens.dividerClass}`}>
+                      <div className="flex items-center justify-between gap-2 py-2">
+                        <span className={tokens.mutedTextClass}>Merchant</span>
+                        <span className={`inline-flex min-w-0 items-center gap-1 font-bold ${tokens.rowValueClass}`}>
+                          <span className="truncate">{payeeName}</span>
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 py-2">
+                        <span className={tokens.mutedTextClass}>Order ID</span>
+                        <button
+                          type="button"
+                          onClick={handleCopyOrderRef}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold hover:opacity-75 ${tokens.rowValueClass}`}
+                        >
+                          <span>{orderRef}</span>
+                          {copiedOrderRef ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 opacity-55" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 py-2">
+                        <span className={tokens.mutedTextClass}>Expires In</span>
+                        <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-bold ${tokens.rowValueClass}`}>
+                          <Clock className="h-3.5 w-3.5 opacity-55" />
+                          {formatCountdown(secondsLeft)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 py-2">
+                        <span className={tokens.mutedTextClass}>Verification</span>
+                        <span
+                          style={tokens.badgeStyle}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${tokens.badgeClass}`}
+                        >
+                          <span
+                            style={{
+                              borderColor: `${tokens.accentColor}40`,
+                              borderTopColor: tokens.accentColor,
+                            }}
+                            className="h-3 w-3 animate-spin rounded-full border-2"
+                            aria-hidden="true"
+                          />
+                          Waiting for payment…
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Inline UTR Input */}
+                    <div className="flex items-center gap-2">
+                      <div className="relative min-w-0 flex-1">
+                        <input
+                          type="text"
+                          value={utrInput}
+                          onChange={(e) => setUtrInput(e.target.value)}
+                          placeholder="Enter 12-digit UTR / Ref ID"
+                          maxLength={32}
+                          className={`h-10 w-full rounded-xl border px-3 pr-8 font-mono text-xs font-semibold tracking-wider focus:outline-none ${tokens.inputClass}`}
+                        />
+                        {utrChecking && (
+                          <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin opacity-70" />
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={utrChecking || checking}
+                        style={tokens.buttonStyle}
+                        className={`flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60 ${tokens.buttonTextClass}`}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        {utrChecking ? 'Checking' : 'Verify'}
+                      </button>
+                    </div>
+
+                    {/* Footer */}
+                    <div className={`flex items-center justify-center gap-2 pt-0.5 text-[11px] ${tokens.mutedTextClass}`}>
+                      <button
+                        type="button"
+                        onClick={handleCopyUpi}
+                        className={`inline-flex cursor-pointer items-center gap-1 font-medium ${tokens.footerLinkClass}`}
+                      >
+                        {copiedUpi ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-500" />
+                            Copied UPI
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copy UPI ID
+                          </>
+                        )}
+                      </button>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setStep('invoice')}
+                        className={`cursor-pointer font-medium ${tokens.footerLinkClass}`}
+                      >
+                        Preview Invoice
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
