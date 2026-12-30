@@ -25,6 +25,15 @@ export type CategoryIconName =
   | 'clipboard'
   | 'headphones';
 
+export interface TabSubSection {
+  id: string;
+  label: string;
+  badgeTop?: string;
+  badgeBottom?: string;
+  icon?: CategoryIconName;
+  imageUrl?: string;
+}
+
 export interface BrowseCategory {
   id: string;
   label: string;
@@ -33,6 +42,7 @@ export interface BrowseCategory {
   description: string;
   imageUrl?: string;
   order?: number;
+  subSections?: TabSubSection[];
 }
 
 export interface CourseModule {
@@ -66,9 +76,13 @@ export interface CourseItem {
   fullDescription: string[];
   category: string;
   categoryLabel: string;
+  subSectionId?: string;
   priceINR: number;
+  originalPriceINR?: number;
   isNew?: boolean;
   featured?: boolean;
+  isBundle?: boolean;
+  bundleCourseIds?: string[];
   teacher?: string;
   validity?: string;
   mode?: string;
@@ -80,6 +94,8 @@ export interface CourseItem {
   modules: CourseModule[];
   whatsappUrl?: string;
   pdfUrl?: string;
+  previewPdfUrl?: string;
+  orderBumpText?: string;
 }
 
 export interface Testimonial {
@@ -163,6 +179,26 @@ export interface HelplineCard {
   icon?: HelplineCardIcon;
 }
 
+export interface FlashSaleSettings {
+  enabled: boolean;
+  title: string;
+  subtitle?: string;
+  badgeText?: string;
+  couponCode?: string;
+  targetTabId?: string;
+  examName?: string;
+  examDateIso?: string;
+  saleEndsAtIso?: string;
+  ctaLabel?: string;
+}
+
+export interface OrderBumpSettings {
+  enabled: boolean;
+  courseId: string;
+  headline: string;
+  bumpPriceINR?: number;
+}
+
 export interface SiteSettings {
   siteName: string;
   logoUrl: string;
@@ -176,6 +212,8 @@ export interface SiteSettings {
   contactEmail?: string;
   contactTelegramUrl?: string;
   helplineCards?: HelplineCard[];
+  flashSale?: FlashSaleSettings;
+  orderBump?: OrderBumpSettings;
 }
 
 export type QrTheme = 'amber' | 'obsidian' | 'emerald' | 'indigo' | 'crimson' | 'sunset';

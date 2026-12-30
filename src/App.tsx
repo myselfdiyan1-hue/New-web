@@ -47,6 +47,7 @@ import {
   ResourceModal,
   ReviewModal,
 } from './components/Modals';
+import { PdfPreviewModal } from './components/PdfPreviewModal';
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -109,6 +110,7 @@ export default function App() {
   } | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutPayload, setCheckoutPayload] = useState<CheckoutPayload | null>(null);
+  const [previewCourse, setPreviewCourse] = useState<CourseItem | null>(null);
 
   const [localUser, setLocalUser] = useState<UserSession | null>(() =>
     readJsonStorage<UserSession | null>('fl_user', null)
@@ -410,7 +412,18 @@ export default function App() {
   };
 
   const handleEnrollMany = async (courseIds: string[]) => {
-    const uniqueIds = Array.from(new Set(courseIds.filter(Boolean)));
+    const expanded = new Set<string>();
+    for (const rawId of courseIds) {
+      if (!rawId) continue;
+      expanded.add(rawId);
+      const found = courses.find((c) => c.id === rawId);
+      if (found?.isBundle && Array.isArray(found.bundleCourseIds)) {
+        for (const subId of found.bundleCourseIds) {
+          if (subId) expanded.add(subId);
+        }
+      }
+    }
+    const uniqueIds = Array.from(expanded);
     if (uniqueIds.length === 0) return;
 
     setEnrolledIds((prev) => {
@@ -583,11 +596,15 @@ export default function App() {
             isEnrolled={enrolledIds.includes(selectedCourse.id)}
             isInCart={cartIds.includes(selectedCourse.id)}
             categories={homeTabs}
+            allCourses={courses}
+            siteSettings={siteSettings}
+            enrolledIds={enrolledIds}
             user={activeUser}
             onBack={handleBackFromCourse}
             onBuyNow={(payload) => setCheckoutPayload(payload)}
             onToggleCart={handleToggleCart}
             onOpenCart={() => setCartOpen(true)}
+            onOpenPreview={(c) => setPreviewCourse(c)}
             onOpenResource={(title, description, actionUrl) =>
               setResourceModal({ title, description, actionUrl })
             }
@@ -601,9 +618,12 @@ export default function App() {
             cartIds={cartIds}
             aboutText={siteSettings.aboutText}
             aboutImageUrl={siteSettings.aboutImageUrl}
+            flashSale={siteSettings.flashSale}
             onNavigate={handleNavigate}
             onSelectCourse={handleSelectCourse}
             onToggleCart={handleToggleCart}
+            onOpenPreview={(c) => setPreviewCourse(c)}
+            onCopyCoupon={(code) => showToast(`Coupon ${code} copied!`)}
             onOpenReviewModal={() => setReviewOpen(true)}
           />
         ) : (
@@ -619,6 +639,7 @@ export default function App() {
             onBack={() => handleNavigate('home')}
             onSelectCourse={handleSelectCourse}
             onToggleCart={handleToggleCart}
+            onOpenPreview={(c) => setPreviewCourse(c)}
             onOpenAuth={() => setAuthOpen(true)}
             onStartQuiz={(quiz) => setActiveQuiz(quiz)}
             onOpenResource={(title, description, actionUrl) =>
@@ -685,6 +706,8 @@ export default function App() {
         items={cartCourses}
         enrolledIds={enrolledIds}
         categories={homeTabs}
+        allCourses={courses}
+        orderBump={siteSettings.orderBump}
         user={activeUser}
         onClose={() => setCartOpen(false)}
         onRemoveItem={handleRemoveFromCart}
@@ -716,6 +739,22 @@ export default function App() {
       <ResourceModal
         resource={resourceModal}
         onClose={() => setResourceModal(null)}
+      />
+
+      <PdfPreviewModal
+        course={previewCourse}
+        isEnrolled={previewCourse ? enrolledIds.includes(previewCourse.id) : false}
+        onClose={() => setPreviewCourse(null)}
+        onBuyFull={(c) => {
+          setCheckoutPayload({
+            courses: [c],
+            currency: 'INR',
+            finalINR: c.priceINR,
+            originalINR: c.priceINR,
+            discountINR: 0,
+            couponCode: null,
+          });
+        }}
       />
 
       {toast && (

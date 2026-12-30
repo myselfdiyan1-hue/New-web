@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Eye,
   FileText,
   GraduationCap,
   Headphones,
@@ -19,9 +20,16 @@ import {
   User,
   Video,
 } from 'lucide-react';
-import type { BrowseCategory, CategoryId, CourseItem, Testimonial } from '../types';
+import type {
+  BrowseCategory,
+  CategoryId,
+  CourseItem,
+  FlashSaleSettings,
+  Testimonial,
+} from '../types';
 import { isPdfProduct } from '../utils/courseType';
 import { CourseThumbnail } from './CourseThumbnail';
+import { ExamCountdownBanner } from './ExamCountdownBanner';
 import { formatPrice } from '../utils/format';
 
 interface HomeViewProps {
@@ -32,9 +40,12 @@ interface HomeViewProps {
   cartIds?: string[];
   aboutText: string;
   aboutImageUrl?: string;
+  flashSale?: FlashSaleSettings;
   onNavigate: (category: CategoryId) => void;
   onSelectCourse: (course: CourseItem) => void;
   onToggleCart?: (course: CourseItem) => void;
+  onOpenPreview?: (course: CourseItem) => void;
+  onCopyCoupon?: (code: string) => void;
   onOpenReviewModal: () => void;
 }
 
@@ -58,9 +69,12 @@ export function HomeView({
   cartIds = [],
   aboutText,
   aboutImageUrl,
+  flashSale,
   onNavigate,
   onSelectCourse,
   onToggleCart,
+  onOpenPreview,
+  onCopyCoupon,
   onOpenReviewModal,
 }: HomeViewProps) {
   const activeCategories = categories;
@@ -94,6 +108,13 @@ export function HomeView({
       <div
         aria-hidden="true"
         className="animate-ambient pointer-events-none absolute -top-10 left-1/2 -z-10 h-64 w-[88%] -translate-x-1/2 rounded-full bg-gradient-to-r from-amber-200/45 via-yellow-200/50 to-orange-200/35 blur-3xl dark:from-amber-500/12 dark:via-yellow-500/10 dark:to-orange-500/8"
+      />
+
+      {/* Exam Countdown & Flash Sale Banner (only shown when enabled by Admin) */}
+      <ExamCountdownBanner
+        flashSale={flashSale}
+        onNavigateTab={onNavigate}
+        onCopyCoupon={onCopyCoupon}
       />
 
       {/* Browse Section */}
@@ -244,46 +265,76 @@ export function HomeView({
                     {course.shortDesc}
                   </p>
 
-                  <div className="mt-4 flex items-center justify-between">
-                    <span className="text-xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
-                      {isEnrolled ? (isPdf ? 'PDF Ready' : 'Unlocked') : formatPrice(course.priceINR)}
-                    </span>
-                    <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  <div className="mt-4 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-1.5">
+                      <span className="text-xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                        {isEnrolled ? (isPdf ? 'PDF Ready' : 'Unlocked') : formatPrice(course.priceINR)}
+                      </span>
+                      {!isEnrolled &&
+                        course.originalPriceINR &&
+                        course.originalPriceINR > course.priceINR && (
+                          <>
+                            <span className="text-xs font-medium text-gray-400 line-through tabular-nums">
+                              {formatPrice(course.originalPriceINR)}
+                            </span>
+                            <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                              Save ₹{Math.round(course.originalPriceINR - course.priceINR)}
+                            </span>
+                          </>
+                        )}
+                    </div>
+                    <span className="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">
                       {course.validity}
                     </span>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between gap-2 border-t border-amber-100/80 pt-3 dark:border-[#2C2A22]">
-                    {onToggleCart && !isEnrolled && course.priceINR > 0 ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleCart(course);
-                        }}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
-                          cartIds.includes(course.id)
-                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
-                            : 'bg-amber-100/90 text-amber-900 hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25'
-                        }`}
-                      >
-                        {cartIds.includes(course.id) ? (
-                          <>
-                            <Check className="h-3.5 w-3.5" />
-                            In Cart
-                          </>
-                        ) : (
-                          <>
-                            <ShoppingCart className="h-3.5 w-3.5" />
-                            Add to Cart
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <span className="text-sm font-semibold text-gray-700 transition-colors group-hover:text-amber-700 dark:text-gray-300 dark:group-hover:text-amber-300">
-                        View Details
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {onToggleCart && !isEnrolled && course.priceINR > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleCart(course);
+                          }}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                            cartIds.includes(course.id)
+                              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                              : 'bg-amber-100/90 text-amber-900 hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25'
+                          }`}
+                        >
+                          {cartIds.includes(course.id) ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              In Cart
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingCart className="h-3.5 w-3.5" />
+                              Add to Cart
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="text-sm font-semibold text-gray-700 transition-colors group-hover:text-amber-700 dark:text-gray-300 dark:group-hover:text-amber-300">
+                          View Details
+                        </span>
+                      )}
+                      {onOpenPreview && course.previewPdfUrl && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenPreview(course);
+                          }}
+                          title="Free Sample Preview"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-200/80 bg-white px-2.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 dark:border-[#343026] dark:bg-[#23211A] dark:text-amber-300"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Preview</span>
+                        </button>
+                      )}
+                    </div>
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-gradient-to-br group-hover:from-amber-400 group-hover:to-yellow-500 group-hover:text-[#111827] dark:bg-white dark:text-[#111827]">
                       <ArrowUpRight className="h-4 w-4" />
                     </span>

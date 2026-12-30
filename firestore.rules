@@ -59,7 +59,7 @@ service cloud.firestore {
 
     function isValidHomeTab(data) {
       return data.keys().hasAll(['label', 'drawerLabel', 'icon', 'order', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'subSections', 'createdAt', 'updatedAt']) &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
         data.drawerLabel is string && data.drawerLabel.size() >= 1 && data.drawerLabel.size() <= 60 &&
         data.icon is string && data.icon in [
@@ -68,6 +68,7 @@ service cloud.firestore {
         (!('imageUrl' in data) || isSafeImageUrl(data.imageUrl, 140000)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
         data.order is number && data.order >= -100 && data.order <= 1000 &&
+        (!('subSections' in data) || (data.subSections is list && data.subSections.size() <= 24)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -78,21 +79,27 @@ service cloud.firestore {
           'priceINR', 'thumbnailType', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
-          'priceINR', 'isNew', 'featured', 'teacher', 'validity', 'mode',
+          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel', 'subSectionId',
+          'priceINR', 'originalPriceINR', 'isNew', 'featured', 'isBundle', 'bundleCourseIds',
+          'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',
-          'actionLabel', 'whatsappUrl', 'pdfUrl', 'modules', 'createdAt', 'updatedAt'
+          'actionLabel', 'whatsappUrl', 'pdfUrl', 'previewPdfUrl', 'orderBumpText',
+          'modules', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
         data.shortDesc is string && data.shortDesc.size() <= 280 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
         data.category.matches('^[a-z0-9_\\-]+$') &&
         data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 60 &&
+        (!('subSectionId' in data) || (data.subSectionId is string && data.subSectionId.size() <= 60)) &&
         data.priceINR is number && data.priceINR >= 0 && data.priceINR <= 100000 &&
+        (!('originalPriceINR' in data) || (data.originalPriceINR is number && data.originalPriceINR >= 0 && data.originalPriceINR <= 100000)) &&
         data.thumbnailType is string && data.thumbnailType.size() >= 1 && data.thumbnailType.size() <= 40 &&
         (!('fullDescription' in data) || (data.fullDescription is list && data.fullDescription.size() <= 25 && (data.fullDescription.size() == 0 || data.fullDescription[0] is string))) &&
         (!('isNew' in data) || data.isNew is bool) &&
         (!('featured' in data) || data.featured is bool) &&
+        (!('isBundle' in data) || data.isBundle is bool) &&
+        (!('bundleCourseIds' in data) || (data.bundleCourseIds is list && data.bundleCourseIds.size() <= 40 && (data.bundleCourseIds.size() == 0 || data.bundleCourseIds[0] is string))) &&
         (!('teacher' in data) || (data.teacher is string && data.teacher.size() <= 80)) &&
         (!('validity' in data) || (data.validity is string && data.validity.size() <= 80)) &&
         (!('mode' in data) || (data.mode is string && data.mode.size() <= 80)) &&
@@ -102,6 +109,8 @@ service cloud.firestore {
         (!('actionLabel' in data) || (data.actionLabel is string && data.actionLabel.size() <= 40)) &&
         (!('whatsappUrl' in data) || isSafeHttpOrEmpty(data.whatsappUrl, 500)) &&
         (!('pdfUrl' in data) || isSafeHttpOrEmpty(data.pdfUrl, 500)) &&
+        (!('previewPdfUrl' in data) || isSafeHttpOrEmpty(data.previewPdfUrl, 500)) &&
+        (!('orderBumpText' in data) || (data.orderBumpText is string && data.orderBumpText.size() <= 160)) &&
         (!('modules' in data) || (data.modules is list && data.modules.size() <= 40)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -140,13 +149,40 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFlashSale(fs) {
+      return fs is map &&
+        fs.keys().hasOnly([
+          'enabled', 'title', 'subtitle', 'badgeText', 'couponCode',
+          'targetTabId', 'examName', 'examDateIso', 'saleEndsAtIso', 'ctaLabel'
+        ]) &&
+        (!('enabled' in fs) || fs.enabled is bool) &&
+        (!('title' in fs) || (fs.title is string && fs.title.size() <= 100)) &&
+        (!('subtitle' in fs) || (fs.subtitle is string && fs.subtitle.size() <= 180)) &&
+        (!('badgeText' in fs) || (fs.badgeText is string && fs.badgeText.size() <= 32)) &&
+        (!('couponCode' in fs) || (fs.couponCode is string && fs.couponCode.size() <= 24)) &&
+        (!('targetTabId' in fs) || (fs.targetTabId is string && fs.targetTabId.size() <= 60)) &&
+        (!('examName' in fs) || (fs.examName is string && fs.examName.size() <= 60)) &&
+        (!('examDateIso' in fs) || (fs.examDateIso is string && fs.examDateIso.size() <= 40)) &&
+        (!('saleEndsAtIso' in fs) || (fs.saleEndsAtIso is string && fs.saleEndsAtIso.size() <= 40)) &&
+        (!('ctaLabel' in fs) || (fs.ctaLabel is string && fs.ctaLabel.size() <= 40));
+    }
+
+    function isValidOrderBump(ob) {
+      return ob is map &&
+        ob.keys().hasOnly(['enabled', 'courseId', 'headline', 'bumpPriceINR']) &&
+        (!('enabled' in ob) || ob.enabled is bool) &&
+        (!('courseId' in ob) || (ob.courseId is string && ob.courseId.size() <= 128)) &&
+        (!('headline' in ob) || (ob.headline is string && ob.headline.size() <= 140)) &&
+        (!('bumpPriceINR' in ob) || (ob.bumpPriceINR is number && ob.bumpPriceINR >= 0 && ob.bumpPriceINR <= 100000));
+    }
+
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['aboutText', 'helplinePrimary', 'updatedAt']) &&
         data.keys().hasOnly([
           'siteName', 'logoUrl', 'aboutImageUrl', 'aboutText', 'whatsappGroupUrl',
           'helplinePrimary', 'helplineSecondary', 'helplineTertiary',
           'contactWhatsapp', 'contactEmail', 'contactTelegramUrl', 'helplineCards',
-          'updatedAt'
+          'flashSale', 'orderBump', 'updatedAt'
         ]) &&
         (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60)) &&
         (!('logoUrl' in data) || isSafeImageUrl(data.logoUrl, 140000)) &&
@@ -160,6 +196,8 @@ service cloud.firestore {
         (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
         (!('contactTelegramUrl' in data) || isSafeHttpOrEmpty(data.contactTelegramUrl, 300)) &&
         (!('helplineCards' in data) || (data.helplineCards is list && data.helplineCards.size() <= 12)) &&
+        (!('flashSale' in data) || isValidFlashSale(data.flashSale)) &&
+        (!('orderBump' in data) || isValidOrderBump(data.orderBump)) &&
         data.updatedAt is timestamp;
     }
 
@@ -285,7 +323,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'updatedAt'
+          'label', 'drawerLabel', 'icon', 'imageUrl', 'description', 'order', 'subSections', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(tabId);
     }
@@ -301,10 +339,12 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel',
-          'priceINR', 'isNew', 'featured', 'teacher', 'validity', 'mode',
+          'title', 'shortDesc', 'fullDescription', 'category', 'categoryLabel', 'subSectionId',
+          'priceINR', 'originalPriceINR', 'isNew', 'featured', 'isBundle', 'bundleCourseIds',
+          'teacher', 'validity', 'mode',
           'thumbnailType', 'thumbnailUrl', 'thumbnailEyebrow', 'thumbnailBadge',
-          'actionLabel', 'whatsappUrl', 'pdfUrl', 'modules', 'updatedAt'
+          'actionLabel', 'whatsappUrl', 'pdfUrl', 'previewPdfUrl', 'orderBumpText',
+          'modules', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(courseId);
     }

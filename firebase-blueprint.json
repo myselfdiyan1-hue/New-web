@@ -14,6 +14,7 @@
         "imageUrl": { "type": "string", "maxLength": 140000 },
         "description": { "type": "string", "maxLength": 240 },
         "order": { "type": "number" },
+        "subSections": { "type": "array", "description": "Optional square sub-section tiles inside this tab (max 24)." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -29,9 +30,13 @@
         "fullDescription": { "type": "array", "description": "Paragraph lines (max 25)." },
         "category": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9_\\-]+$" },
         "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subSectionId": { "type": "string", "maxLength": 60 },
         "priceINR": { "type": "number", "description": "Price in INR, 0 for free." },
+        "originalPriceINR": { "type": "number", "description": "Optional MRP / strikethrough price in INR for bundle savings." },
         "isNew": { "type": "boolean" },
         "featured": { "type": "boolean" },
+        "isBundle": { "type": "boolean" },
+        "bundleCourseIds": { "type": "array", "description": "IDs of courses/PDFs unlocked with this bundle (max 40)." },
         "teacher": { "type": "string", "maxLength": 80 },
         "validity": { "type": "string", "maxLength": 80 },
         "mode": { "type": "string", "maxLength": 80 },
@@ -42,6 +47,8 @@
         "actionLabel": { "type": "string", "maxLength": 40 },
         "whatsappUrl": { "type": "string", "maxLength": 500 },
         "pdfUrl": { "type": "string", "maxLength": 500 },
+        "previewPdfUrl": { "type": "string", "maxLength": 500 },
+        "orderBumpText": { "type": "string", "maxLength": 160 },
         "modules": { "type": "array", "description": "Course module metadata list (max 40)." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -100,6 +107,8 @@
         "contactEmail": { "type": "string", "maxLength": 120 },
         "contactTelegramUrl": { "type": "string", "maxLength": 300 },
         "helplineCards": { "type": "array", "description": "Customizable square helpline contact tiles with optional uploaded logo (max 12)." },
+        "flashSale": { "type": "object", "description": "Optional homepage Exam Countdown + Flash Sale banner settings." },
+        "orderBump": { "type": "object", "description": "Optional checkout/cart one-tap Order Bump add-on settings." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["aboutText", "helplinePrimary", "updatedAt"]

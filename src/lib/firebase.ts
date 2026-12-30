@@ -36,14 +36,17 @@ import type {
   CategoryIconName,
   CouponRule,
   CourseItem,
+  FlashSaleSettings,
   HelplineCard,
   HelplineCardIcon,
+  OrderBumpSettings,
   OrderStatus,
   PaymentOrder,
   PaymentSettings,
   QrStyle,
   QrTheme,
   SiteSettings,
+  TabSubSection,
   Testimonial,
   UserProfile,
 } from '../types';
@@ -309,6 +312,74 @@ function sanitizeHelplineCards(cards: HelplineCard[] | undefined): HelplineCard[
   return result;
 }
 
+function sanitizeSubSections(sections: TabSubSection[] | undefined): TabSubSection[] {
+  if (!Array.isArray(sections)) return [];
+  const result: TabSubSection[] = [];
+  for (const s of sections.slice(0, 24)) {
+    const label = String(s?.label || '').trim().slice(0, 40);
+    if (!label) continue;
+    const id = sanitizeSlug(String(s?.id || label), `sub-${result.length}`);
+    const icon: CategoryIconName =
+      s?.icon && VALID_ICONS.includes(s.icon) ? s.icon : 'book';
+    const item: TabSubSection = {
+      id,
+      label,
+      badgeTop: String(s?.badgeTop || '').trim().slice(0, 12),
+      badgeBottom: String(s?.badgeBottom || '').trim().slice(0, 16),
+      icon,
+      imageUrl: s?.imageUrl ? sanitizeImageUrl(s.imageUrl, 60000) : '',
+    };
+    result.push(item);
+  }
+  return result;
+}
+
+function sanitizeFlashSale(fs: FlashSaleSettings | undefined): FlashSaleSettings {
+  return {
+    enabled: Boolean(fs?.enabled),
+    title: String(fs?.title || '').trim().slice(0, 100),
+    subtitle: String(fs?.subtitle || '').trim().slice(0, 180),
+    badgeText: String(fs?.badgeText || '').trim().slice(0, 32),
+    couponCode: String(fs?.couponCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 24),
+    targetTabId: String(fs?.targetTabId || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 60),
+    examName: String(fs?.examName || '').trim().slice(0, 60),
+    examDateIso: String(fs?.examDateIso || '').trim().slice(0, 40),
+    saleEndsAtIso: String(fs?.saleEndsAtIso || '').trim().slice(0, 40),
+    ctaLabel: String(fs?.ctaLabel || '').trim().slice(0, 40),
+  };
+}
+
+function sanitizeOrderBump(ob: OrderBumpSettings | undefined): OrderBumpSettings {
+  const rawPrice = Number(ob?.bumpPriceINR);
+  const bumpPriceINR = Number.isFinite(rawPrice)
+    ? Math.max(0, Math.min(100000, rawPrice))
+    : 0;
+  return {
+    enabled: Boolean(ob?.enabled),
+    courseId: String(ob?.courseId || '').trim().slice(0, 128),
+    headline: String(ob?.headline || '').trim().slice(0, 140),
+    bumpPriceINR,
+  };
+}
+
+function sanitizeBundleCourseIds(ids: string[] | undefined, selfId?: string): string[] {
+  if (!Array.isArray(ids)) return [];
+  return Array.from(
+    new Set(
+      ids
+        .map((id) => String(id || '').trim().slice(0, 128))
+        .filter((id) => id.length > 0 && id !== selfId)
+    )
+  ).slice(0, 40);
+}
+
 function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
   const label = (tab.label || '').trim().slice(0, 60);
   const drawerLabel = (tab.drawerLabel || label).trim().slice(0, 60);
@@ -323,20 +394,38 @@ function sanitizeTabPayload(tab: BrowseCategory, fallbackOrder = 0) {
     imageUrl: sanitizeImageUrl(tab.imageUrl, 140000),
     description: (tab.description || '').trim().slice(0, 240),
     order: Math.max(-100, Math.min(1000, Number(tab.order ?? fallbackOrder) || 0)),
+    subSections: sanitizeSubSections(tab.subSections),
   };
 }
 
 function sanitizeCoursePayload(course: CourseItem) {
   const categorySlug = sanitizeSlug(course.category || 'paid-courses', 'tab');
+  const rawOriginal = Number(course.originalPriceINR);
+  const originalPriceINR =
+    Number.isFinite(rawOriginal) && rawOriginal > 0
+      ? Math.max(0, Math.min(100000, rawOriginal))
+      : 0;
+  const subSectionId = (course.subSectionId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 60);
+  const isBundle = Boolean(course.isBundle);
+  const bundleCourseIds = isBundle
+    ? sanitizeBundleCourseIds(course.bundleCourseIds, course.id)
+    : [];
   return {
     title: (course.title || '').trim().slice(0, 140) || 'Untitled Course',
     shortDesc: (course.shortDesc || '').trim().slice(0, 280),
     fullDescription: (course.fullDescription || []).slice(0, 25).map((line) => String(line)),
     category: categorySlug,
     categoryLabel: (course.categoryLabel || 'Course').trim().slice(0, 60) || 'Course',
+    subSectionId,
     priceINR: Math.max(0, Math.min(100000, Number(course.priceINR) || 0)),
+    originalPriceINR,
     isNew: Boolean(course.isNew),
     featured: Boolean(course.featured),
+    isBundle,
+    bundleCourseIds,
     teacher: (course.teacher || '').trim().slice(0, 80),
     validity: (course.validity || '').trim().slice(0, 80),
     mode: (course.mode || '').trim().slice(0, 80),
@@ -347,6 +436,8 @@ function sanitizeCoursePayload(course: CourseItem) {
     actionLabel: (course.actionLabel || '').trim().slice(0, 40),
     whatsappUrl: sanitizeHttpUrl(course.whatsappUrl, 500),
     pdfUrl: sanitizeHttpUrl(course.pdfUrl, 500),
+    previewPdfUrl: sanitizeHttpUrl(course.previewPdfUrl, 500),
+    orderBumpText: (course.orderBumpText || '').trim().slice(0, 160),
     modules: (course.modules || []).slice(0, 40),
   };
 }
@@ -370,6 +461,20 @@ export async function fetchTabs(): Promise<BrowseCategory[] | null> {
           imageUrl: data.imageUrl ? String(data.imageUrl) : '',
           description: String(data.description || ''),
           order: typeof data.order === 'number' ? data.order : 0,
+          subSections: Array.isArray(data.subSections)
+            ? (data.subSections as TabSubSection[])
+                .map((s, idx) => ({
+                  id: String(s?.id || `sub-${idx}`).trim(),
+                  label: String(s?.label || '').trim(),
+                  badgeTop: s?.badgeTop ? String(s.badgeTop) : '',
+                  badgeBottom: s?.badgeBottom ? String(s.badgeBottom) : '',
+                  icon: (VALID_ICONS.includes(s?.icon as CategoryIconName)
+                    ? s.icon
+                    : 'book') as CategoryIconName,
+                  imageUrl: s?.imageUrl ? String(s.imageUrl) : '',
+                }))
+                .filter((s) => s.id && s.label)
+            : [],
         };
       })
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -469,9 +574,18 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
         fullDescription: Array.isArray(data.fullDescription) ? data.fullDescription : [],
         category: String(data.category || 'paid-courses'),
         categoryLabel: String(data.categoryLabel || ''),
+        subSectionId: data.subSectionId ? String(data.subSectionId) : undefined,
         priceINR: Number(data.priceINR || 0),
+        originalPriceINR:
+          typeof data.originalPriceINR === 'number' && data.originalPriceINR > 0
+            ? data.originalPriceINR
+            : undefined,
         isNew: Boolean(data.isNew),
         featured: Boolean(data.featured),
+        isBundle: Boolean(data.isBundle),
+        bundleCourseIds: Array.isArray(data.bundleCourseIds)
+          ? data.bundleCourseIds.map((x) => String(x)).filter(Boolean)
+          : undefined,
         teacher: data.teacher ? String(data.teacher) : undefined,
         validity: data.validity ? String(data.validity) : undefined,
         mode: data.mode ? String(data.mode) : undefined,
@@ -482,6 +596,8 @@ export async function fetchCourses(): Promise<CourseItem[] | null> {
         actionLabel: data.actionLabel ? String(data.actionLabel) : undefined,
         whatsappUrl: data.whatsappUrl ? String(data.whatsappUrl) : undefined,
         pdfUrl: data.pdfUrl ? String(data.pdfUrl) : undefined,
+        previewPdfUrl: data.previewPdfUrl ? String(data.previewPdfUrl) : undefined,
+        orderBumpText: data.orderBumpText ? String(data.orderBumpText) : undefined,
         modules: Array.isArray(data.modules) ? data.modules : [],
       } as CourseItem;
     });
@@ -773,11 +889,38 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
             subtitle: c?.subtitle ? String(c.subtitle) : '',
             url: String(c?.url || ''),
             logoUrl: c?.logoUrl ? String(c.logoUrl) : '',
-            icon: VALID_HELPLINE_ICONS.includes(c?.icon as HelplineCardIcon)
-              ? (c.icon as HelplineCardIcon)
-              : 'support',
-          })).filter((c) => c.label && c.url)
+              icon: VALID_HELPLINE_ICONS.includes(c?.icon as HelplineCardIcon)
+                ? (c.icon as HelplineCardIcon)
+                : 'support',
+            })).filter((c) => c.label && c.url)
         : [],
+      flashSale:
+        data.flashSale && typeof data.flashSale === 'object'
+          ? {
+              enabled: Boolean((data.flashSale as FlashSaleSettings).enabled),
+              title: String((data.flashSale as FlashSaleSettings).title || ''),
+              subtitle: String((data.flashSale as FlashSaleSettings).subtitle || ''),
+              badgeText: String((data.flashSale as FlashSaleSettings).badgeText || ''),
+              couponCode: String((data.flashSale as FlashSaleSettings).couponCode || ''),
+              targetTabId: String((data.flashSale as FlashSaleSettings).targetTabId || ''),
+              examName: String((data.flashSale as FlashSaleSettings).examName || ''),
+              examDateIso: String((data.flashSale as FlashSaleSettings).examDateIso || ''),
+              saleEndsAtIso: String((data.flashSale as FlashSaleSettings).saleEndsAtIso || ''),
+              ctaLabel: String((data.flashSale as FlashSaleSettings).ctaLabel || ''),
+            }
+          : undefined,
+      orderBump:
+        data.orderBump && typeof data.orderBump === 'object'
+          ? {
+              enabled: Boolean((data.orderBump as OrderBumpSettings).enabled),
+              courseId: String((data.orderBump as OrderBumpSettings).courseId || ''),
+              headline: String((data.orderBump as OrderBumpSettings).headline || ''),
+              bumpPriceINR:
+                typeof (data.orderBump as OrderBumpSettings).bumpPriceINR === 'number'
+                  ? (data.orderBump as OrderBumpSettings).bumpPriceINR
+                  : undefined,
+            }
+          : undefined,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -808,6 +951,8 @@ export async function saveSiteSettingsAdmin(settings: SiteSettings): Promise<voi
       contactEmail: cleanContactEmail,
       contactTelegramUrl: sanitizeHttpUrl(settings.contactTelegramUrl, 300),
       helplineCards: sanitizeHelplineCards(settings.helplineCards),
+      flashSale: sanitizeFlashSale(settings.flashSale),
+      orderBump: sanitizeOrderBump(settings.orderBump),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1055,14 +1200,33 @@ export async function approveOrderAdmin(order: PaymentOrder, message?: string): 
       updatedAt: serverTimestamp(),
     });
 
-    const unlockIds = Array.from(
-      new Set(
-        [
-          ...(Array.isArray(order.courseIds) ? order.courseIds : []),
-          ...(order.courseId ? [order.courseId] : []),
-        ].filter(Boolean)
-      )
+    const unlockSet = new Set<string>(
+      [
+        ...(Array.isArray(order.courseIds) ? order.courseIds : []),
+        ...(order.courseId ? [order.courseId] : []),
+      ].filter(Boolean)
     );
+
+    // Also expand any bundle courses stored in Firestore so buying a bundle unlocks all included items
+    for (const cid of Array.from(unlockSet)) {
+      try {
+        const courseSnap = await getDoc(doc(db, 'courses', cid));
+        if (courseSnap.exists()) {
+          const cData = courseSnap.data();
+          if (cData?.isBundle && Array.isArray(cData.bundleCourseIds)) {
+            for (const subId of cData.bundleCourseIds) {
+              if (typeof subId === 'string' && subId.trim()) {
+                unlockSet.add(subId.trim());
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore expansion errors if course doc is missing
+      }
+    }
+
+    const unlockIds = Array.from(unlockSet);
 
     if (order.userId && unlockIds.length > 0) {
       for (const cid of unlockIds) {

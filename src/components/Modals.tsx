@@ -806,7 +806,18 @@ export function CheckoutModal({
 
   const items = useMemo(() => payload?.courses ?? [], [payload]);
   const primaryCourse = items[0] ?? null;
-  const itemIds = useMemo(() => items.map((c) => c.id), [items]);
+  const itemIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const c of items) {
+      if (c.id) ids.add(c.id);
+      if (c.isBundle && Array.isArray(c.bundleCourseIds)) {
+        for (const subId of c.bundleCourseIds) {
+          if (typeof subId === 'string' && subId.trim()) ids.add(subId.trim());
+        }
+      }
+    }
+    return Array.from(ids);
+  }, [items]);
   const itemTitles = useMemo(() => items.map((c) => c.title.slice(0, 140)), [items]);
   const summaryTitle = useMemo(() => buildSummaryTitle(items), [items]);
 

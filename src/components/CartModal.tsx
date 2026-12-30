@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ShoppingCart,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -16,6 +17,7 @@ import type {
   CouponRule,
   CourseItem,
   CurrencyCode,
+  OrderBumpSettings,
   UserSession,
 } from '../types';
 import { evaluateCoupon, formatCouponDiscountText } from '../utils/coupon';
@@ -28,6 +30,8 @@ interface CartModalProps {
   items: CourseItem[];
   enrolledIds: string[];
   categories: BrowseCategory[];
+  allCourses?: CourseItem[];
+  orderBump?: OrderBumpSettings;
   user: UserSession | null;
   onClose: () => void;
   onRemoveItem: (courseId: string) => void;
@@ -40,6 +44,8 @@ export function CartModal({
   items,
   enrolledIds,
   categories,
+  allCourses = [],
+  orderBump,
   user,
   onClose,
   onRemoveItem,
@@ -52,6 +58,7 @@ export function CartModal({
   const [userCouponUsedCount, setUserCouponUsedCount] = useState(0);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const [bumpSelected, setBumpSelected] = useState(false);
 
   const payableItems = useMemo(
     () => items.filter((item) => !enrolledIds.includes(item.id) && item.priceINR > 0),
@@ -62,9 +69,37 @@ export function CartModal({
     [items, enrolledIds]
   );
 
+  const eligibleBumpCourse = useMemo(() => {
+    if (!orderBump?.enabled || !orderBump.courseId || payableItems.length === 0) return null;
+    if (enrolledIds.includes(orderBump.courseId)) return null;
+    if (items.some((item) => item.id === orderBump.courseId)) return null;
+    if (
+      items.some(
+        (item) => item.isBundle && Array.isArray(item.bundleCourseIds) && item.bundleCourseIds.includes(orderBump.courseId)
+      )
+    ) {
+      return null;
+    }
+    return allCourses.find((c) => c.id === orderBump.courseId) || null;
+  }, [orderBump, payableItems.length, enrolledIds, items, allCourses]);
+
+  const effectiveBumpPrice = useMemo(() => {
+    if (!eligibleBumpCourse) return 0;
+    return orderBump?.bumpPriceINR !== undefined && orderBump.bumpPriceINR >= 0
+      ? Math.min(orderBump.bumpPriceINR, eligibleBumpCourse.priceINR)
+      : eligibleBumpCourse.priceINR;
+  }, [eligibleBumpCourse, orderBump?.bumpPriceINR]);
+
+  const checkoutItems = useMemo<CourseItem[]>(() => {
+    if (bumpSelected && eligibleBumpCourse) {
+      return [...payableItems, { ...eligibleBumpCourse, priceINR: effectiveBumpPrice }];
+    }
+    return payableItems;
+  }, [bumpSelected, eligibleBumpCourse, payableItems, effectiveBumpPrice]);
+
   const subtotalINR = useMemo(
-    () => payableItems.reduce((sum, item) => sum + item.priceINR, 0),
-    [payableItems]
+    () => checkoutItems.reduce((sum, item) => sum + item.priceINR, 0),
+    [checkoutItems]
   );
 
   const evaluation = useMemo(() => {
@@ -150,10 +185,10 @@ export function CartModal({
   };
 
   const handleCheckout = () => {
-    if (payableItems.length === 0) return;
+    if (checkoutItems.length === 0) return;
     onClose();
     onProceedCheckout({
-      courses: payableItems,
+      courses: checkoutItems,
       currency,
       finalINR,
       originalINR: subtotalINR,
@@ -296,6 +331,55 @@ export function CartModal({
                 })}
               </ul>
 
+              {/* 1-Tap Order Bump Offer */}
+              {eligibleBumpCourse && orderBump && (
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed p-3.5 transition-all ${
+                    bumpSelected
+                      ? 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-500/15'
+                      : 'border-amber-300/90 bg-amber-50/40 hover:border-amber-400 dark:border-amber-500/40 dark:bg-[#1E1A12]'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={bumpSelected}
+                    onChange={(e) => setBumpSelected(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded accent-amber-500"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-amber-400 to-yellow-500 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#111827]">
+                        <Sparkles className="h-2.5 w-2.5" />
+                        One-Time Offer
+                      </span>
+                      {eligibleBumpCourse.priceINR > effectiveBumpPrice && (
+                        <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                          Save ₹{Math.round(eligibleBumpCourse.priceINR - effectiveBumpPrice)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-bn mt-1 text-xs font-extrabold leading-snug text-[#111827] dark:text-white">
+                      {orderBump.headline?.trim() || `Add ${eligibleBumpCourse.title}`}
+                    </p>
+                    {eligibleBumpCourse.orderBumpText?.trim() && (
+                      <p className="font-bn mt-0.5 text-[11px] leading-snug text-gray-600 dark:text-gray-300">
+                        {eligibleBumpCourse.orderBumpText.trim()}
+                      </p>
+                    )}
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="text-xs font-extrabold tabular-nums text-amber-700 dark:text-amber-300">
+                        +{formatPrice(effectiveBumpPrice, currency)}
+                      </span>
+                      {eligibleBumpCourse.priceINR > effectiveBumpPrice && (
+                        <span className="text-[10px] text-gray-400 line-through tabular-nums">
+                          {formatPrice(eligibleBumpCourse.priceINR, currency)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </label>
+              )}
+
               {/* Coupon Section */}
               {payableItems.length > 0 && (
                 <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-[#2C2A22] dark:bg-[#1B1914]">
@@ -392,7 +476,7 @@ export function CartModal({
             <div className="mb-3 space-y-1.5 text-xs">
               <div className="flex items-center justify-between text-gray-600 dark:text-gray-400">
                 <span>
-                  Subtotal ({payableItems.length} item{payableItems.length === 1 ? '' : 's'})
+                  Subtotal ({checkoutItems.length} item{checkoutItems.length === 1 ? '' : 's'})
                 </span>
                 <span className="font-semibold tabular-nums text-[#111827] dark:text-white">
                   {formatPrice(subtotalINR, currency)}

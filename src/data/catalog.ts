@@ -5,6 +5,7 @@ import class10CrashImg from '../assets/images/course_class_10_crash_179787339277
 import suggestionPdfImg from '../assets/images/course_suggestion_pdf_1797873392908.jpg';
 import studyHabitImg from '../assets/images/course_study_habit_1797873392540.jpg';
 import hsSem4BengaliCoverImg from '../assets/images/wbchse_class12_sem4_bengali_2027_cover.png';
+import hsSem4GeoSampleCoverImg from '../assets/images/wbchse_class12_sem4_geo_sample_2027_cover.png';
 import type {
   BrowseCategory,
   CouponRule,
@@ -520,6 +521,50 @@ export const COURSE_CATALOG: CourseItem[] = [
         title: 'শিল্প-সংস্কৃতির ইতিহাস ও ১০ নম্বরের প্রবন্ধ রচনা',
         subtitle: 'যামিনী রায়, নন্দলাল বসু, পটচিত্র, সত্যজিৎ রায়, চলচ্চিত্রের সূচনা ও পূর্ণাঙ্গ প্রবন্ধ উত্তরমালা।',
         stats: '14 Pages · Printable PDF',
+        publishedAt: 'Updated for HS 2027',
+        locked: true,
+        type: 'pdf',
+        accent: 'emerald',
+      },
+    ],
+  },
+  {
+    id: 'wbchse-class12-sem4-geo-sample-2027',
+    title: 'Class 12 Sem 4 (HS 2027) Geography 20 Sample Papers',
+    shortDesc: 'WBCHSE Sem-IV (35 Marks) · ২০টি পূর্ণাঙ্গ প্রশ্ন সেট (Kalpurush ফন্ট, Bengali Medium)।',
+    fullDescription: [
+      'WBCHSE দ্বাদশ শ্রেণি চতুর্থ সেমিস্টার ভূগোল (Geography) ২০২৭ পরীক্ষার জন্য ২০টি সম্পূর্ণ মডেল প্রশ্নপত্র (SET 01 – SET 20)।',
+      'পূর্ণমান: ৩৫ নম্বর | সময়: ২ ঘণ্টা — একদম অফিসিয়াল WBCHSE প্রশ্ন কাঠামো অনুযায়ী তৈরি (প্রাকৃতিক ১৫ + মানবীয় ১০ + ভারতের ভূগোল ১০)।',
+      'প্রতিটি সেটে ২, ৩ ও ৫ নম্বরের বিকল্পসহ প্রশ্ন রয়েছে (১টি সেট = ১টি পরিষ্কার প্রিন্ট-ফ্রেন্ডলি পৃষ্ঠা)।',
+      'কভার করা অধ্যায়সমূহ: ভূ-টেকটনিক, ভূ-আকৃতিক প্রক্রিয়া, ক্ষয়চক্র, বায়ুমণ্ডল, জলমণ্ডল, জীবমণ্ডল, জনসংখ্যা ও মানব উন্নয়ন, ভারতীয় শিল্প, বসতি, স্থিতিশীল উন্নয়ন ও নির্বাচিত সমস্যা।',
+      'পরিষ্কার Kalpurush বাংলা ফন্টে ২১-পৃষ্ঠার (কভার + ২০ সেট) PDF।',
+    ],
+    category: 'suggestion-pdf',
+    categoryLabel: 'Suggestion PDF',
+    priceINR: 39,
+    isNew: true,
+    mode: 'Instant PDF',
+    thumbnailType: 'photo',
+    thumbnailUrl: hsSem4GeoSampleCoverImg,
+    thumbnailEyebrow: 'HS 2027 · Sem-IV Geography',
+    thumbnailBadge: '20 Sample Sets',
+    pdfUrl: `${import.meta.env.BASE_URL}downloads/GEGR_SAMPLE_PAPER_CLASS_12_SEM_4_2027.pdf`,
+    modules: [
+      {
+        id: 'hs4geo-1',
+        title: 'SET 01 – SET 10 (৩৫ নম্বরের প্রশ্ন সেট)',
+        subtitle: 'প্রাকৃতিক (১৫) + মানবীয় (১০) + ভারতের ভূগোল (১০) সম্পূর্ণ সিলেবাসভিত্তিক।',
+        stats: '10 Sets · Pages 1–10',
+        publishedAt: 'Updated for HS 2027',
+        locked: true,
+        type: 'pdf',
+        accent: 'amber',
+      },
+      {
+        id: 'hs4geo-2',
+        title: 'SET 11 – SET 20 (৩৫ নম্বরের প্রশ্ন সেট)',
+        subtitle: 'কোয়ালিটি রিভিশন ও টাইম-ম্যানেজমেন্ট প্র্যাকটিসের জন্য ১০টি অতিরিক্ত সেট।',
+        stats: '10 Sets · Pages 11–20',
         publishedAt: 'Updated for HS 2027',
         locked: true,
         type: 'pdf',

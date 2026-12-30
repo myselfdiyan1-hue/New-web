@@ -14,9 +14,11 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Flame,
   Globe,
   GraduationCap,
   Headphones,
+  Layers,
   Link2,
   LogOut,
   Mail,
@@ -30,7 +32,9 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Star,
+  Timer,
   Trash2,
   Users,
   Video,
@@ -92,6 +96,7 @@ import type {
   QrStyle,
   QrTheme,
   SiteSettings,
+  TabSubSection,
   Testimonial,
   ThumbnailVariant,
   UserProfile,
@@ -117,6 +122,23 @@ interface AdminViewProps {
   onExitAdmin: () => void;
   onDataUpdated: () => Promise<void>;
   onNotify: (message: string) => void;
+}
+
+function isoToDatetimeLocal(iso?: string): string {
+  if (!iso || !iso.trim()) return '';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function datetimeLocalToIso(localVal: string): string {
+  const trimmed = localVal.trim();
+  if (!trimmed) return '';
+  const ms = Date.parse(trimmed);
+  if (Number.isNaN(ms)) return '';
+  return new Date(ms).toISOString();
 }
 
 const ICON_OPTIONS: Array<{ value: CategoryIconName; label: string; Icon: typeof BookOpen }> = [
@@ -2504,6 +2526,334 @@ export function AdminView({
               )}
             </div>
 
+            {/* Exam Countdown & Flash Sale Banner Settings */}
+            <div className="space-y-4 rounded-2xl border border-amber-300/80 bg-gradient-to-br from-[#1C212B]/5 via-amber-50/50 to-white p-4 dark:border-amber-500/30 dark:from-[#1C212B]/70 dark:via-[#181A20] dark:to-[#151821]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-yellow-500 text-[#111827]">
+                    <Timer className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                      Exam Countdown &amp; Flash Sale Banner
+                    </h3>
+                    <p className="text-[11px] text-gray-600 dark:text-gray-400">
+                      Live timer banner on Homepage. Stays hidden until enabled.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-[#111827] dark:border-amber-500/40 dark:bg-[#12141A] dark:text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.flashSale?.enabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        flashSale: {
+                          title: '',
+                          ...(settings.flashSale || {}),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  {settings.flashSale?.enabled ? 'ON' : 'OFF'}
+                </label>
+              </div>
+
+              {settings.flashSale?.enabled && (
+                <div className="space-y-3 pt-1">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        <Flame className="h-3 w-3 text-amber-500" />
+                        Top Badge (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={settings.flashSale?.badgeText || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: { ...settings.flashSale!, badgeText: e.target.value },
+                          })
+                        }
+                        placeholder="e.g. FLASH SALE"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Exam Name (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={settings.flashSale?.examName || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: { ...settings.flashSale!, examName: e.target.value },
+                          })
+                        }
+                        placeholder="e.g. HS 2027 Sem 4"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Banner Headline
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={settings.flashSale?.title || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          flashSale: { ...settings.flashSale!, title: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. HS 2027 Sample Papers — Flat ₹15 Special!"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Subtitle (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={180}
+                      value={settings.flashSale?.subtitle || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          flashSale: { ...settings.flashSale!, subtitle: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. Download chapter-wise solved sets before offer ends."
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Exam Date &amp; Time (countdown)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={isoToDatetimeLocal(settings.flashSale?.examDateIso)}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: {
+                              ...settings.flashSale!,
+                              examDateIso: datetimeLocalToIso(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Offer Ends Date &amp; Time (optional)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={isoToDatetimeLocal(settings.flashSale?.saleEndsAtIso)}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: {
+                              ...settings.flashSale!,
+                              saleEndsAtIso: datetimeLocalToIso(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Coupon Code (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={settings.flashSale?.couponCode || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: {
+                              ...settings.flashSale!,
+                              couponCode: e.target.value.toUpperCase(),
+                            },
+                          })
+                        }
+                        placeholder="e.g. EXAM20"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs uppercase text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Open Tab on Click
+                      </label>
+                      <select
+                        value={settings.flashSale?.targetTabId || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: { ...settings.flashSale!, targetTabId: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      >
+                        <option value="">None (no button)</option>
+                        {categoryChoices.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                        Button Label
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={settings.flashSale?.ctaLabel || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            flashSale: { ...settings.flashSale!, ctaLabel: e.target.value },
+                          })
+                        }
+                        placeholder="e.g. View Papers"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Order Bump (1-Tap Checkout Add-On) Settings */}
+            <div className="space-y-4 rounded-2xl border border-dashed border-amber-400/80 bg-amber-50/40 p-4 dark:border-amber-500/40 dark:bg-[#1B1914]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#111827] text-amber-400 dark:bg-amber-400 dark:text-[#111827]">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#111827] dark:text-white">
+                      Order Bump (1-Tap Checkout Add-On)
+                    </h3>
+                    <p className="text-[11px] text-gray-600 dark:text-gray-400">
+                      Special add-on checkbox inside Cart &amp; Course checkout. Hidden until enabled.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-[#111827] dark:border-amber-500/40 dark:bg-[#12141A] dark:text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.orderBump?.enabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        orderBump: {
+                          courseId: '',
+                          headline: '',
+                          ...(settings.orderBump || {}),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  {settings.orderBump?.enabled ? 'ON' : 'OFF'}
+                </label>
+              </div>
+
+              {settings.orderBump?.enabled && (
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Add-On Product (PDF / Course)
+                    </label>
+                    <select
+                      value={settings.orderBump?.courseId || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          orderBump: { ...settings.orderBump!, courseId: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    >
+                      <option value="">Select product…</option>
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title} (₹{c.priceINR})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Special Bump Price (INR)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100000"
+                      value={settings.orderBump?.bumpPriceINR ?? 0}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          orderBump: {
+                            ...settings.orderBump!,
+                            bumpPriceINR: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Offer Headline
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={140}
+                      value={settings.orderBump?.headline || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          orderBump: { ...settings.orderBump!, headline: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. Add Bengali Last-Minute Suggestion PDF for just ₹9!"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={savingSettings}
@@ -2886,6 +3236,60 @@ export function AdminView({
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(() => {
+                  const selectedTab = homeTabs.find((t) => t.id === editingCourse.category);
+                  const tabSubSections = (selectedTab?.subSections || []).filter(
+                    (s) => s.id && s.label
+                  );
+                  if (tabSubSections.length === 0) return null;
+                  return (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-amber-700 dark:text-amber-300">
+                        Sub-Section / Folder Tile
+                      </label>
+                      <select
+                        value={editingCourse.subSectionId || ''}
+                        onChange={(e) =>
+                          setEditingCourse({
+                            ...editingCourse,
+                            subSectionId: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2.5 text-sm text-[#111827] dark:border-amber-500/40 dark:bg-[#1B1914] dark:text-white"
+                      >
+                        <option value="">None (show in All only)</option>
+                        {tabSubSections.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Original Price / MRP (optional, shows strikethrough)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingCourse.originalPriceINR ?? ''}
+                    onChange={(e) =>
+                      setEditingCourse({
+                        ...editingCourse,
+                        originalPriceINR:
+                          e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    placeholder="e.g. 90"
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
                     Teacher
@@ -2961,6 +3365,110 @@ export function AdminView({
                     </p>
                   );
                 })()}
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  <Eye className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  Free Sample Preview PDF Link (optional)
+                </label>
+                <input
+                  type="url"
+                  value={editingCourse.previewPdfUrl || ''}
+                  onChange={(e) =>
+                    setEditingCourse({ ...editingCourse, previewPdfUrl: e.target.value })
+                  }
+                  placeholder="https://drive.google.com/file/d/SAMPLE_PREVIEW_ID/view"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                  Optional — if added, students see a &ldquo;Free Preview&rdquo; button to read sample pages before buying.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Order Bump Short Pitch (optional, used if selected as Order Bump)
+                </label>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={editingCourse.orderBumpText || ''}
+                  onChange={(e) =>
+                    setEditingCourse({ ...editingCourse, orderBumpText: e.target.value })
+                  }
+                  placeholder="e.g. Includes 100% common last-minute questions with answers."
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
+                />
+              </div>
+
+              {/* Bundle Pack Configuration */}
+              <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5 dark:border-amber-500/30 dark:bg-[#1B1914]">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-extrabold text-[#111827] dark:text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingCourse.isBundle)}
+                    onChange={(e) =>
+                      setEditingCourse({
+                        ...editingCourse,
+                        isBundle: e.target.checked,
+                        bundleCourseIds: e.target.checked ? editingCourse.bundleCourseIds || [] : [],
+                      })
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  <Layers className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  This is a Bundle Pack (auto-unlocks multiple items)
+                </label>
+
+                {editingCourse.isBundle && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                      Select the PDFs / courses included in this bundle:
+                    </p>
+                    <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-amber-200/70 bg-white p-2 dark:border-[#2C2A22] dark:bg-[#12141A]">
+                      {courses.filter((c) => c.id !== editingCourse.id).length === 0 ? (
+                        <p className="py-2 text-center text-[11px] text-gray-400">
+                          No other courses/PDFs yet.
+                        </p>
+                      ) : (
+                        courses
+                          .filter((c) => c.id !== editingCourse.id)
+                          .map((item) => {
+                            const checked = (editingCourse.bundleCourseIds || []).includes(item.id);
+                            return (
+                              <label
+                                key={item.id}
+                                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-[#1E1A12]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const current = editingCourse.bundleCourseIds || [];
+                                    const next = e.target.checked
+                                      ? Array.from(new Set([...current, item.id]))
+                                      : current.filter((id) => id !== item.id);
+                                    setEditingCourse({
+                                      ...editingCourse,
+                                      bundleCourseIds: next,
+                                    });
+                                  }}
+                                  className="h-3.5 w-3.5 accent-amber-500"
+                                />
+                                <span className="min-w-0 flex-1 truncate font-semibold text-[#111827] dark:text-gray-100">
+                                  {item.title}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">
+                                  ₹{item.priceINR}
+                                </span>
+                              </label>
+                            );
+                          })
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -3172,6 +3680,160 @@ export function AdminView({
                   placeholder="Shown inside this section"
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-[#111827] dark:border-[#343846] dark:bg-[#12141A] dark:text-white"
                 />
+              </div>
+
+              {/* Sub-Sections (4-column Square Class/Folder Tiles) */}
+              <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5 dark:border-amber-500/30 dark:bg-[#1B1914]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold text-[#111827] dark:text-white">
+                      Sub-Sections (Square Tiles)
+                    </h3>
+                    <p className="text-[10.5px] text-gray-500 dark:text-gray-400">
+                      Hidden unless you add tiles here (e.g. Class 11, Class 12 Sem 4).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={(editingTab.subSections?.length || 0) >= 24}
+                    onClick={() => {
+                      const list = editingTab.subSections || [];
+                      const nextItem: TabSubSection = {
+                        id: `sub-${Date.now()}`,
+                        label: '',
+                        badgeTop: '',
+                        badgeBottom: '',
+                        icon: 'book',
+                        imageUrl: '',
+                      };
+                      setEditingTab({
+                        ...editingTab,
+                        subSections: [...list, nextItem],
+                      });
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add Tile
+                  </button>
+                </div>
+
+                {(editingTab.subSections || []).length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-amber-300/70 bg-white/70 px-3 py-3 text-center text-[11px] text-gray-500 dark:border-amber-500/25 dark:bg-[#12141A]/70 dark:text-gray-400">
+                    No square tiles added — this tab will show all items directly.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(editingTab.subSections || []).map((sub, sIdx) => {
+                      const updateSub = (patch: Partial<TabSubSection>) => {
+                        const next = [...(editingTab.subSections || [])];
+                        next[sIdx] = { ...next[sIdx], ...patch };
+                        setEditingTab({ ...editingTab, subSections: next });
+                      };
+                      const moveSub = (dir: -1 | 1) => {
+                        const next = [...(editingTab.subSections || [])];
+                        const target = sIdx + dir;
+                        if (target < 0 || target >= next.length) return;
+                        [next[sIdx], next[target]] = [next[target], next[sIdx]];
+                        setEditingTab({ ...editingTab, subSections: next });
+                      };
+                      const removeSub = () => {
+                        setEditingTab({
+                          ...editingTab,
+                          subSections: (editingTab.subSections || []).filter((_, i) => i !== sIdx),
+                        });
+                      };
+                      return (
+                        <div
+                          key={sub.id || sIdx}
+                          className="space-y-2 rounded-xl border border-amber-200/70 bg-white p-2.5 dark:border-[#2C2A22] dark:bg-[#12141A]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                              Tile #{sIdx + 1}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => moveSub(-1)}
+                                disabled={sIdx === 0}
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-gray-200 text-gray-500 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
+                              >
+                                <ArrowUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveSub(1)}
+                                disabled={sIdx === (editingTab.subSections?.length || 0) - 1}
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-gray-200 text-gray-500 disabled:opacity-30 dark:border-[#343846] dark:text-gray-300"
+                              >
+                                <ArrowDown className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={removeSub}
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-400"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={sub.label}
+                            onChange={(e) => updateSub({ label: e.target.value })}
+                            placeholder="Label below tile (e.g. Class 12 Sem4)"
+                            className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
+                          />
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              maxLength={12}
+                              value={sub.badgeTop || ''}
+                              onChange={(e) => updateSub({ badgeTop: e.target.value })}
+                              placeholder="Top text (e.g. HS / 11)"
+                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              maxLength={16}
+                              value={sub.badgeBottom || ''}
+                              onChange={(e) => updateSub({ badgeBottom: e.target.value })}
+                              placeholder="Bottom (e.g. Sem 4)"
+                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={sub.icon || 'book'}
+                              onChange={(e) =>
+                                updateSub({ icon: e.target.value as CategoryIconName })
+                              }
+                              className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
+                            >
+                              {ICON_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  Icon: {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="url"
+                              value={sub.imageUrl || ''}
+                              onChange={(e) => updateSub({ imageUrl: e.target.value })}
+                              placeholder="Image URL (optional)"
+                              className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-[#111827] dark:border-[#343846] dark:bg-[#181A20] dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 

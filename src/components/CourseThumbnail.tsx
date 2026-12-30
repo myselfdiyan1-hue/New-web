@@ -4,6 +4,7 @@ import {
   FileText,
   GraduationCap,
   Headphones,
+  Layers,
   MessageCircle,
   Mic,
   PlayCircle,
@@ -93,6 +94,12 @@ export function CourseThumbnail({ item, className = '' }: CourseThumbnailProps) 
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
+        {item.isBundle && (
+          <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-lg bg-[#111827]/90 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 shadow-sm ring-1 ring-amber-400/50 backdrop-blur-xs">
+            <Layers className="h-3 w-3" />
+            Bundle
+          </span>
+        )}
       </div>
     );
   }
@@ -109,9 +116,17 @@ export function CourseThumbnail({ item, className = '' }: CourseThumbnailProps) 
       <div className="pointer-events-none absolute -bottom-10 -left-6 h-28 w-28 rounded-full bg-black/15 blur-xl" />
 
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <span className={`text-[11px] font-semibold tracking-wide ${style.accentText}`}>
-          {item.thumbnailEyebrow || item.categoryLabel}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {item.isBundle && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#111827]">
+              <Layers className="h-2.5 w-2.5" />
+              Bundle
+            </span>
+          )}
+          <span className={`truncate text-[11px] font-semibold tracking-wide ${style.accentText}`}>
+            {item.thumbnailEyebrow || item.categoryLabel}
+          </span>
+        </div>
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-sm">
           <Icon className="h-5 w-5 text-white" />
         </div>
