@@ -1324,17 +1324,11 @@ export function AdminView({
                             src={thumb}
                             alt={course.title}
                             referrerPolicy="no-referrer"
-                            className={`shrink-0 rounded-lg border border-amber-200/60 object-cover dark:border-[#2C2A22] ${
-                              course.category === 'suggestion-pdf' ? 'h-16 w-12' : 'h-12 w-20'
-                            }`}
+                            className="h-12 w-20 shrink-0 rounded-lg border border-amber-200/60 object-cover dark:border-[#2C2A22]"
                           />
                         ) : (
-                          <div
-                            className={`flex shrink-0 items-center justify-center rounded-lg bg-amber-100/70 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 ${
-                              course.category === 'suggestion-pdf' ? 'h-16 w-12' : 'h-12 w-20'
-                            }`}
-                          >
-                            {course.category === 'suggestion-pdf' ? 'PDF' : 'NO IMG'}
+                          <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-amber-100/70 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                            NO IMG
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
@@ -3230,11 +3224,7 @@ export function AdminView({
 
             <div className="mt-4 space-y-4">
               <ImageUploadField
-                label={
-                  editingCourse.category === 'suggestion-pdf'
-                    ? 'PDF Cover Page (Vertical / Portrait 3:4)'
-                    : 'Cover Page / Thumbnail Image'
-                }
+                label="Cover Page / Thumbnail Image"
                 value={editingCourse.thumbnailUrl || ''}
                 onChange={(thumbnailUrl) =>
                   setEditingCourse({
@@ -3243,15 +3233,11 @@ export function AdminView({
                     thumbnailType: thumbnailUrl ? 'photo' : 'class10-full',
                   })
                 }
-                aspect={editingCourse.category === 'suggestion-pdf' ? 'portrait' : 'video'}
-                maxWidth={editingCourse.category === 'suggestion-pdf' ? 540 : 760}
-                maxHeight={editingCourse.category === 'suggestion-pdf' ? 720 : 460}
+                aspect="video"
+                maxWidth={760}
+                maxHeight={460}
                 maxBytes={115_000}
-                helperText={
-                  editingCourse.category === 'suggestion-pdf'
-                    ? 'Portrait top-to-bottom cover looks best for PDFs (auto-compressed)'
-                    : 'Upload course cover photo directly from gallery'
-                }
+                helperText="Upload course cover photo directly from gallery"
               />
 
               <div>

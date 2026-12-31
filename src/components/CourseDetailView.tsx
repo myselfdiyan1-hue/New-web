@@ -282,7 +282,6 @@ export function CourseDetailView({
     );
   };
 
-  const isPortraitCover = course.category === 'suggestion-pdf';
   const isPdf = isPdfProduct(course);
   const pdfLinks = parseGoogleDriveLinks(course.pdfUrl);
   const canDownloadPdf = Boolean(pdfLinks && (isEnrolled || course.priceINR === 0));
@@ -337,21 +336,8 @@ export function CourseDetailView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left Main Content */}
         <div className="space-y-6 lg:col-span-7">
-          <div
-            className={
-              isPortraitCover
-                ? 'flex items-center justify-center overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/80 via-white to-yellow-50/60 p-6 dark:border-[#2C2A22] dark:from-[#17181D] dark:via-[#141518] dark:to-[#1B1914]'
-                : 'overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]'
-            }
-          >
-            {isPortraitCover ? (
-              <CourseThumbnail
-                item={course}
-                className="aspect-[3/4] w-full max-w-[260px] rounded-xl shadow-xl ring-1 ring-amber-200/80 dark:ring-amber-500/20"
-              />
-            ) : (
-              <CourseThumbnail item={course} className="aspect-[16/9] w-full" />
-            )}
+          <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white dark:border-[#272A33] dark:bg-[#181A20]">
+            <CourseThumbnail item={course} className="aspect-[16/9] w-full" />
           </div>
 
           {/* Mobile Purchase Summary */}

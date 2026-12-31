@@ -78,6 +78,7 @@ const VARIANT_STYLES: Record<
 
 export function CourseThumbnail({ item, className = '' }: CourseThumbnailProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [isPortraitImg, setIsPortraitImg] = useState(false);
 
   if (item.thumbnailType === 'photo' && item.thumbnailUrl && !imgFailed) {
     const resolvedUrl = item.thumbnailUrl.startsWith('/src/assets/')
@@ -85,13 +86,32 @@ export function CourseThumbnail({ item, className = '' }: CourseThumbnailProps) 
       : item.thumbnailUrl;
     return (
       <div className={`relative overflow-hidden bg-slate-200 dark:bg-slate-800 ${className}`}>
+        {isPortraitImg && (
+          <img
+            src={resolvedUrl}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
+          />
+        )}
         <img
           src={resolvedUrl}
           alt={item.title}
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalHeight > img.naturalWidth) {
+              setIsPortraitImg(true);
+            } else {
+              setIsPortraitImg(false);
+            }
+          }}
+          className={`relative h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
+            isPortraitImg ? 'object-contain py-1 drop-shadow-md' : 'object-cover'
+          }`}
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
         {item.isBundle && (
